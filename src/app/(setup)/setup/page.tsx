@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { Card } from "@/components/ui";
+import { Card, TextLink } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth/session";
 import { resolveSetupGate } from "@/lib/accounts/setup";
 
@@ -41,6 +41,10 @@ export default async function SetupPage() {
         <h2 className="mb-md font-display text-body-strong text-ink">Create your account</h2>
         <OwnerForm />
       </Card>
+
+      <p className="mt-lg text-center text-caption text-ink-muted-48">
+        Already have an account? <TextLink href="/login">Sign in</TextLink>.
+      </p>
     </>
   );
 }

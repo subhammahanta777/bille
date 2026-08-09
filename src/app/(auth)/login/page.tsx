@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { Card } from "@/components/ui";
+import { Card, TextLink } from "@/components/ui";
 import { getSession } from "@/lib/auth";
 import { safeRedirectTarget } from "@/lib/auth/login-schema";
 
@@ -43,6 +43,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       </Card>
 
       <p className="mt-lg text-center text-caption text-ink-muted-48">
+        New here? <TextLink href="/setup">Create your business account</TextLink>.
+      </p>
+
+      <p className="mt-xs text-center text-caption text-ink-muted-48">
         Trouble signing in? The account owner can reset your password and sign your
         other devices out.
       </p>
