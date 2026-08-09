@@ -113,8 +113,23 @@ export const DEFAULT_RENDER_THEME: RenderTheme = {
     totalsHighlight: "#f5f5f7",
   },
   fonts: {
-    heading: "SF Pro Display, system-ui, -apple-system, sans-serif",
-    body: "SF Pro Text, system-ui, -apple-system, sans-serif",
+    /*
+     * "SF Pro" and "-apple-system" only exist on macOS; "system-ui" is a CSS
+     * meta-keyword, not a real family name. All three are meaningless to the
+     * Linux/Chromium container that renders the actual PDF/print/email output
+     * (src/lib/render/render.ts), which falls through to the plain
+     * "sans-serif" generic — and this container's fontconfig has no working
+     * generic-family alias (verified: `fc-match sans-serif` resolves to
+     * Liberation Mono, not Liberation Sans), so every document rendered
+     * server-side came out in a monospace font. "Liberation Sans"/"Liberation
+     * Serif" are the actual installed families (see Dockerfile's
+     * fonts-liberation) and resolve correctly by exact name — listed before
+     * the generic fallback so macOS's in-app preview still prefers real SF
+     * Pro first, and the server-rendered document gets a real sans-serif
+     * instead of falling through to the broken generic alias.
+     */
+    heading: "SF Pro Display, Helvetica Neue, Arial, Liberation Sans, system-ui, -apple-system, sans-serif",
+    body: "SF Pro Text, Helvetica Neue, Arial, Liberation Sans, system-ui, -apple-system, sans-serif",
     baseSizePt: 10,
     headingSizePt: 22,
     lineHeight: 1.45,
