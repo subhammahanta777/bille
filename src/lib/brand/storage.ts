@@ -12,18 +12,27 @@ import "server-only";
  * disk — anything written to the container's filesystem is gone on the next
  * deploy or restart, which silently deleted every uploaded logo.
  *
- * Two invariants hold this module together, and every other file in
- * `src/lib/brand` depends on both, regardless of backend:
+ * Three invariants hold this module together, and every other file in
+ * `src/lib/brand` depends on all three, regardless of backend:
  *
  *  1. **The database stores a relative key, never a full location.** The
- *     `brand_assets.storage_path` column holds `brand/<uuid>.png` — a key,
- *     not a filesystem path or URL. A leaked row exposes nothing about the
- *     host or bucket.
+ *     `brand_assets.storage_path` column holds `brand/<businessId>/<uuid>.png`
+ *     — a key, not a filesystem path or URL. A leaked row exposes nothing
+ *     about the host or bucket.
  *  2. **A local-disk key is resolved through `absolutePathFor`, which refuses
  *     to escape the upload root** — `..`, an absolute path and a
  *     symlink-shaped key are all rejected before `readFile` is reached. (R2
  *     keys have no filesystem to escape; the object simply doesn't exist
  *     under an unexpected key.)
+ *  3. **Every key is namespaced under the uploading business's id.** This is
+ *     defence in depth, not the primary access control — the primary control
+ *     is that every caller of `readBrandFile`/`deleteBrandFile` must first
+ *     load the owning `brand_assets` row scoped to (or checked against) the
+ *     current business, the same as any other tenant table. Namespacing the
+ *     key means that even a bug that lets one business's row resolve to
+ *     another's bytes cannot happen by coincidence of layout, and a raw
+ *     `storage_path` value leaked some other way (a log line, a backup
+ *     listing) reveals which business it belongs to without the database.
  *
  * Filenames are freshly generated UUIDs. The name the user uploaded is kept in
  * `original_filename` for display and re-download only; it never becomes part
@@ -52,6 +61,8 @@ export const UPLOAD_ROOT = path.resolve(
 
 /** Sub-directory, and therefore the prefix of every brand `storage_path`. */
 export const BRAND_DIRECTORY = "brand";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class StoragePathError extends Error {
   constructor(message: string) {
@@ -140,16 +151,29 @@ function r2Client(config: R2Config): S3Client {
 }
 
 /**
- * Write bytes under a newly generated key and return it.
+ * Write bytes under a newly generated key, namespaced to `businessId`, and
+ * return the key.
  *
  * The caller has already validated and (for SVG) rewritten the bytes; this
- * function does not inspect them.
+ * function does not inspect them. `businessId` must be the uploading
+ * business's own id (the caller's session, never a value taken from the
+ * request) — it becomes a key segment, so every asset one business writes
+ * lives under its own prefix and can never collide with, or be served from
+ * underneath, another business's.
  */
-export async function writeBrandFile(bytes: Uint8Array, extension: string): Promise<string> {
+export async function writeBrandFile(
+  bytes: Uint8Array,
+  extension: string,
+  businessId: string,
+): Promise<string> {
+  if (!UUID_PATTERN.test(businessId)) {
+    throw new StoragePathError("Invalid business id.");
+  }
+
   const safeExtension = extension.replace(/[^a-z0-9]/gi, "").toLowerCase();
   if (safeExtension === "") throw new StoragePathError("Invalid file extension.");
 
-  const storagePath = `${BRAND_DIRECTORY}/${randomUUID()}.${safeExtension}`;
+  const storagePath = `${BRAND_DIRECTORY}/${businessId}/${randomUUID()}.${safeExtension}`;
 
   const r2 = readR2Config();
   if (r2) {

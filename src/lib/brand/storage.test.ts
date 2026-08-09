@@ -40,7 +40,7 @@ function clearR2Env() {
   for (const key of R2_ENV_KEYS) delete process.env[key];
 }
 
-const NESTED_SEGMENT = "11111111-1111-4111-8111-111111111111";
+const BUSINESS_ID = "11111111-1111-4111-8111-111111111111";
 
 describe("brand storage", () => {
   let uploadDir: string;
@@ -63,14 +63,14 @@ describe("brand storage", () => {
   describe("absolutePathFor", () => {
     it("resolves a well-formed key under the upload root", async () => {
       const { absolutePathFor, UPLOAD_ROOT } = await import("./storage");
-      const resolved = absolutePathFor(`brand/${NESTED_SEGMENT}/logo.png`);
+      const resolved = absolutePathFor(`brand/${BUSINESS_ID}/logo.png`);
       expect(resolved.startsWith(UPLOAD_ROOT)).toBe(true);
     });
 
     it("rejects parent-directory traversal", async () => {
       const { absolutePathFor, StoragePathError } = await import("./storage");
       expect(() => absolutePathFor("../../etc/passwd")).toThrow(StoragePathError);
-      expect(() => absolutePathFor(`brand/${NESTED_SEGMENT}/../../../etc/passwd`)).toThrow(
+      expect(() => absolutePathFor(`brand/${BUSINESS_ID}/../../../etc/passwd`)).toThrow(
         StoragePathError,
       );
     });
@@ -86,8 +86,8 @@ describe("brand storage", () => {
       const { writeBrandFile, readBrandFile, deleteBrandFile } = await import("./storage");
       const bytes = new TextEncoder().encode("fake png bytes");
 
-      const key = await writeBrandFile(bytes, "png");
-      expect(key).toMatch(/^brand\/[0-9a-f-]+\.png$/);
+      const key = await writeBrandFile(bytes, "png", BUSINESS_ID);
+      expect(key).toMatch(new RegExp(`^brand/${BUSINESS_ID}/`));
 
       const read = await readBrandFile(key);
       expect(read?.toString()).toBe("fake png bytes");
@@ -99,7 +99,7 @@ describe("brand storage", () => {
 
     it("returns null for a key with no file on disk", async () => {
       const { readBrandFile } = await import("./storage");
-      expect(await readBrandFile(`brand/${NESTED_SEGMENT}/does-not-exist.png`)).toBeNull();
+      expect(await readBrandFile(`brand/${BUSINESS_ID}/does-not-exist.png`)).toBeNull();
     });
   });
 
@@ -115,7 +115,7 @@ describe("brand storage", () => {
       s3State.send.mockResolvedValueOnce({});
       const { writeBrandFile } = await import("./storage");
 
-      const key = await writeBrandFile(new TextEncoder().encode("bytes"), "png");
+      const key = await writeBrandFile(new TextEncoder().encode("bytes"), "png", BUSINESS_ID);
 
       expect(s3State.send).toHaveBeenCalledTimes(1);
       expect(s3State.send.mock.calls[0]![0].input).toMatchObject({
@@ -129,7 +129,7 @@ describe("brand storage", () => {
       s3State.send.mockRejectedValueOnce(new NoSuchKey({ message: "missing", $metadata: {} }));
       const { readBrandFile } = await import("./storage");
 
-      await expect(readBrandFile(`brand/${NESTED_SEGMENT}/gone.png`)).resolves.toBeNull();
+      await expect(readBrandFile(`brand/${BUSINESS_ID}/gone.png`)).resolves.toBeNull();
     });
   });
 
