@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { EmailBrand } from "../types";
 import { EmailTemplateError, TEMPLATE_CHOICES, TEMPLATE_REGISTRY, renderTemplate } from "./index";
+import { FONT_STACK } from "./tokens";
 
 const BRAND: EmailBrand = {
   businessName: "Acme Studio",
@@ -33,6 +34,11 @@ describe("template registry", () => {
       expect(rendered.html).toContain('<table role="presentation"');
       expect(rendered.html).not.toContain("undefined");
       expect(rendered.html).toContain(BRAND.businessName);
+
+      // FONT_STACK is interpolated into double-quoted style="" attributes; a
+      // double quote inside it truncates the attribute and drops the font.
+      expect(FONT_STACK).not.toContain('"');
+      expect(rendered.html).toContain(`font-family:${FONT_STACK}`);
 
       // The plain-text alternative is written prose, not a tag strip: no angle brackets.
       expect(rendered.text).not.toMatch(/[<>]/);

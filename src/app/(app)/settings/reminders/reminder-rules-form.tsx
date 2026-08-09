@@ -110,7 +110,7 @@ export function ReminderRulesForm({
           <Textarea
             name="reminderSubjectTemplate"
             label="Subject line note"
-            hint="For reference only — the subject is generated from the invoice's timing (e.g. “Reminder: Invoice INV-001 due 12 Aug”). This field is not yet wired into delivery."
+            hint="For reference only — the subject line is generated automatically from the invoice's timing (e.g. “Reminder: Invoice INV-001 due 12 Aug”)."
             defaultValue={reminderSubjectTemplate}
           />
 

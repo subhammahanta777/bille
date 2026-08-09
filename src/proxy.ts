@@ -6,20 +6,23 @@
  * `src/app`. It exports a function named `proxy` and runs on the Node.js
  * runtime; the edge runtime is not supported for this file in Next 16.
  *
- * Three redirects, and only three:
+ * Two redirects, and only two:
  *
  *   • an unauthenticated request for anything in the `(app)` route group goes
  *     to `/login`, carrying `?next=` so the user lands where they were headed;
- *   • an authenticated request for `/login` goes to `/dashboard`;
- *   • an authenticated request for `/` goes to `/dashboard`.
+ *   • an authenticated request for `/login` or `/` goes to `/dashboard`.
  *
- * The root redirect lives here rather than in `src/app/(app)/page.tsx` so it is
- * a real 307. Inside the route group the index segment sits behind the shell's
- * Suspense boundary, so by the time a `redirect()` in that page runs the
- * response has already begun streaming and Next can only fall back to a
- * client-side `<meta http-equiv="refresh">` — a signed-in user would stare at an
- * empty shell for a second before moving. The page still calls `redirect()` as a
- * backstop for a deployment that bypasses the proxy.
+ * A signed-out request for `/` is *not* redirected — `src/app/page.tsx` is a
+ * real public landing page now (product pitch + sign up/sign in), so `/`
+ * behaves exactly like `/login`: reachable while signed out, bounced away
+ * once a session is confirmed. It is listed in `PUBLIC_PATHS` for that
+ * reason, not treated as a separate case.
+ *
+ * The `/login`→`/dashboard` redirect lives here rather than only in the page
+ * itself so it is a real 307 rather than a client-side
+ * `<meta http-equiv="refresh">`. `src/app/page.tsx` (the landing page) does its
+ * own `getSession()` check as a backstop for a deployment that bypasses the
+ * proxy, same as `/login` does.
  *
  * The session cookie is resolved against the `sessions` table rather than
  * merely being *present*, for one specific reason: an optimistic
@@ -57,7 +60,7 @@ export const config = {
 };
 
 /** Paths that must stay reachable while signed out. */
-const PUBLIC_PATHS = ["/login"];
+const PUBLIC_PATHS = ["/login", "/"];
 
 /**
  * Routes that carry their own authorization logic and must never be touched
@@ -183,14 +186,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   if (degraded) return degradedResponse();
 
-  if (authenticated && pathname === "/") {
-    return NextResponse.redirect(new URL(HOME_PATH, request.url));
-  }
-
   if (!authenticated) {
+    // `pathname` is never "/" here — it is handled above, by `isPublic`.
     const url = new URL("/login", request.url);
     // `next` is re-validated in the login action; it can only ever be a path.
-    if (pathname !== "/") url.searchParams.set("next", `${pathname}${search}`);
+    url.searchParams.set("next", `${pathname}${search}`);
     return clearDeadCookie(NextResponse.redirect(url), checked);
   }
 

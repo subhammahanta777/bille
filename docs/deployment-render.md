@@ -92,6 +92,40 @@ to local disk instead of failing — correct for local dev, but means a typo
 or missing var in Render fails *silently* (logos just won't persist) rather
 than with an error. Double-check all four made it into Render's dashboard.
 
+### System email (Titan Email, info@finvoyce.com)
+
+Four kinds of mail are triggered by the platform itself, not by a business
+sending its own invoices — verification, invitation, password reset, and
+security notice. These always send from the platform's own mailbox
+(`info@finvoyce.com` on Titan Email), regardless of whether, or how, any
+individual business has configured its own SMTP under Settings → Email.
+That per-business config is a separate mechanism and only ever applies to
+the 2 kinds a business sends to its own clients (document delivery, payment
+reminders) — see `src/lib/email/config.ts`.
+
+Titan Email's SMTP settings are standard and publicly documented:
+
+- Host: `smtp.titan.email`
+- Port: `465` (implicit TLS) or `587` (STARTTLS)
+- Username: the full mailbox address (`info@finvoyce.com`)
+- Password: that mailbox's password
+
+Set these seven env vars in Render (all `sync: false`, entered directly in
+the dashboard, never committed):
+
+- `SYSTEM_SMTP_HOST` — `smtp.titan.email`
+- `SYSTEM_SMTP_PORT` — `465`
+- `SYSTEM_SMTP_USERNAME` — `info@finvoyce.com`
+- `SYSTEM_SMTP_PASSWORD` — the mailbox password
+- `SYSTEM_SMTP_SECURE` — `true` for port 465, `false` for 587
+- `SYSTEM_MAIL_FROM_NAME` — the display name, e.g. `Bille`
+- `SYSTEM_MAIL_FROM_ADDRESS` — `info@finvoyce.com`
+
+If any of these are missing or incomplete in production, sending one of the
+4 system emails throws loudly rather than silently writing to the local dev
+mailbox — this is account-lifecycle mail a real person may be waiting on, so
+a misconfiguration needs to be visible, not swallowed.
+
 ### Render (app hosting)
 
 1. Sign up at [render.com](https://render.com), connecting your GitHub

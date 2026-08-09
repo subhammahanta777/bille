@@ -19,7 +19,14 @@
  * precedence rules are unit-tested rather than asserted.
  */
 
-import { isSmtpConfigured, type ConfigSource, type EmailAddress, type EmailConfig, type SmtpCredentials } from "./types";
+import {
+  isSmtpConfigured,
+  type ConfigSource,
+  type EmailAddress,
+  type EmailConfig,
+  type EmailTemplateName,
+  type SmtpCredentials,
+} from "./types";
 
 /** The credential half, as stored on disk. */
 export interface StoredSmtpConfig {
@@ -226,6 +233,92 @@ export function resolveEmailConfig({ stored, env, settings }: ResolveInput): Ema
     bcc,
     problems,
     sources: { smtp: smtpSource, from: fromSource, replyTo: replyToSource },
+  };
+}
+
+/**
+ * The 4 "system" kinds — triggered by the platform itself, about a user's
+ * relationship to the platform (verifying an address, accepting an invite,
+ * resetting a password, being told about a security event) rather than about
+ * a business's own invoicing. These must never depend on any per-business
+ * SMTP configuration: they always send from the platform's own address. The
+ * remaining 2 kinds (`document_delivery`, `payment_reminder`) are a business
+ * sending its own mail to its own clients and correctly keep the per-business
+ * path via `resolveEmailConfig` above.
+ */
+const SYSTEM_EMAIL_TEMPLATE_NAMES: ReadonlySet<EmailTemplateName> = new Set([
+  "verification",
+  "invitation",
+  "password_reset",
+  "security_notice",
+]);
+
+export function isSystemEmailTemplate(template: EmailTemplateName): boolean {
+  return SYSTEM_EMAIL_TEMPLATE_NAMES.has(template);
+}
+
+/** The platform's own SMTP identity, read from `SYSTEM_*` env vars. */
+export interface SystemEnvEmailInput {
+  SYSTEM_SMTP_HOST?: string;
+  SYSTEM_SMTP_PORT?: string;
+  SYSTEM_SMTP_USERNAME?: string;
+  SYSTEM_SMTP_PASSWORD?: string;
+  SYSTEM_SMTP_SECURE?: string;
+  SYSTEM_MAIL_FROM_NAME?: string;
+  SYSTEM_MAIL_FROM_ADDRESS?: string;
+}
+
+/**
+ * The platform's own transport config (Titan Email on finvoyce.com), used for
+ * the 4 system kinds. Pure, like `resolveEmailConfig` above — deliberately
+ * takes no `stored`/`settings` input, because these kinds must never resolve
+ * anything from a business's own configuration. `problems` is populated the
+ * same way so `send.ts` can decide (env-aware) whether an incomplete config
+ * is a dev-mailbox fallback or a loud production failure.
+ */
+export function resolveSystemEmailConfig(env: SystemEnvEmailInput): EmailConfig {
+  const host = present(env.SYSTEM_SMTP_HOST);
+  const port = Number.parseInt(present(env.SYSTEM_SMTP_PORT) ?? "587", 10);
+  const safePort = Number.isInteger(port) && port > 0 && port <= 65535 ? port : 587;
+
+  const smtp: SmtpCredentials | null = host
+    ? {
+        host,
+        port: safePort,
+        secure:
+          env.SYSTEM_SMTP_SECURE === undefined ? secureDefaultForPort(safePort) : truthy(env.SYSTEM_SMTP_SECURE),
+        username: present(env.SYSTEM_SMTP_USERNAME) ?? "",
+        password: env.SYSTEM_SMTP_PASSWORD ?? "",
+        allowInvalidCertificate: false,
+      }
+    : null;
+
+  const fromAddress = present(env.SYSTEM_MAIL_FROM_ADDRESS);
+  const fromName = present(env.SYSTEM_MAIL_FROM_NAME) ?? undefined;
+  const from: EmailAddress | null = isEmailAddress(fromAddress)
+    ? { name: fromName, address: fromAddress as string }
+    : null;
+
+  const problems: string[] = [];
+  if (!smtp) {
+    problems.push("No system SMTP server is configured (SYSTEM_SMTP_HOST).");
+  } else {
+    if (smtp.port <= 0 || smtp.port > 65535) problems.push("SYSTEM_SMTP_PORT is not a valid port number.");
+    if (smtp.username !== "" && smtp.password === "") {
+      problems.push("SYSTEM_SMTP_USERNAME is set but SYSTEM_SMTP_PASSWORD is missing.");
+    }
+  }
+  if (!from) {
+    problems.push("No system sender address is set (SYSTEM_MAIL_FROM_ADDRESS).");
+  }
+
+  return {
+    smtp,
+    from: from ?? { name: fromName, address: "" },
+    replyTo: null,
+    bcc: null,
+    problems,
+    sources: { smtp: "environment", from: "environment", replyTo: "default" },
   };
 }
 

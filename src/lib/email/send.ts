@@ -24,13 +24,21 @@ import "server-only";
 import { env } from "@/env";
 import { record as recordAudit } from "@/lib/audit/log";
 
-import { formatAddress, isEmailAddress, resolveEmailConfig, shouldUseMailbox } from "./config";
+import {
+  formatAddress,
+  isEmailAddress,
+  isSystemEmailTemplate,
+  resolveEmailConfig,
+  resolveSystemEmailConfig,
+  shouldUseMailbox,
+} from "./config";
 import { readStoredSmtpConfig } from "./credential-store";
 import { writeToMailbox } from "./mailbox";
 import { resolveBrand } from "./brand";
 import { readSettingsRow } from "./settings-read";
 import { deliverViaSmtp } from "./transport";
 import { EmailTemplateError, renderTemplate } from "./templates";
+import { isSmtpConfigured } from "./types";
 import type {
   EmailConfig,
   EmailRecipient,
@@ -55,6 +63,41 @@ function addressList(input: EmailRecipient | readonly EmailRecipient[] | undefin
 /** Every address this send touches, for validation before anything is built. */
 function bareAddress(recipient: EmailRecipient): string {
   return typeof recipient === "string" ? recipient : recipient.address;
+}
+
+/**
+ * The platform's own transport (Titan Email on finvoyce.com), read from
+ * `SYSTEM_*` env vars at call time — never at module import time, for the
+ * same reason `src/lib/brand/storage.ts`'s `readR2Config` reads lazily:
+ * `next build` imports every route module during page-data collection, so a
+ * throw at import time would break the production build wherever the build
+ * environment doesn't carry real Titan credentials.
+ *
+ * Unlike the per-business path, an incomplete system config in production is
+ * never silently swallowed into the dev mailbox: verification, invitation,
+ * password-reset and security-notice mail is account-lifecycle mail a real
+ * person may be actively waiting on, so a missing `SYSTEM_SMTP_*` /
+ * `SYSTEM_MAIL_FROM_*` var in production throws loudly here instead of
+ * quietly writing to `.mail/`.
+ */
+function resolveSystemConfig(): EmailConfig {
+  const config = resolveSystemEmailConfig({
+    SYSTEM_SMTP_HOST: process.env.SYSTEM_SMTP_HOST,
+    SYSTEM_SMTP_PORT: process.env.SYSTEM_SMTP_PORT,
+    SYSTEM_SMTP_USERNAME: process.env.SYSTEM_SMTP_USERNAME,
+    SYSTEM_SMTP_PASSWORD: process.env.SYSTEM_SMTP_PASSWORD,
+    SYSTEM_SMTP_SECURE: process.env.SYSTEM_SMTP_SECURE,
+    SYSTEM_MAIL_FROM_NAME: process.env.SYSTEM_MAIL_FROM_NAME,
+    SYSTEM_MAIL_FROM_ADDRESS: process.env.SYSTEM_MAIL_FROM_ADDRESS,
+  });
+  if (env.NODE_ENV === "production" && !isSmtpConfigured(config)) {
+    throw new Error(
+      `System email is not configured: ${config.problems.join(" ")} Set SYSTEM_SMTP_HOST, SYSTEM_SMTP_PORT, ` +
+        "SYSTEM_SMTP_USERNAME, SYSTEM_SMTP_PASSWORD, SYSTEM_SMTP_SECURE, SYSTEM_MAIL_FROM_NAME and " +
+        "SYSTEM_MAIL_FROM_ADDRESS.",
+    );
+  }
+  return config;
 }
 
 /** Reads env, `businessId`'s credential file and settings row into one `EmailConfig`. */
@@ -102,8 +145,14 @@ export async function sendEmail<K extends EmailTemplateName>(
     throw new EmailTemplateError(`"${bareAddress(invalidRecipient)}" is not a valid email address.`);
   }
 
+  // The 4 system kinds (verification/invitation/password_reset/security_notice)
+  // always send from the platform's own env-configured address, regardless of
+  // what — if anything — this business has configured under Settings → Email.
+  // `settingsRow` is still read for both: it only feeds `resolveBrand()` below
+  // (business name, address, etc. shown *in* the email), which is unrelated to
+  // which SMTP identity sends it.
   const [config, settingsRow] = await Promise.all([
-    resolveConfig(options.businessId),
+    isSystemEmailTemplate(template) ? Promise.resolve(resolveSystemConfig()) : resolveConfig(options.businessId),
     readSettingsRow(options.businessId),
   ]);
   const brand = resolveBrand(settingsRow);

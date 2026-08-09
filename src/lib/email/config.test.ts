@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   addressLinesFrom,
   formatAddress,
+  isSystemEmailTemplate,
   parseAddress,
   redactSmtp,
   resolveEmailConfig,
+  resolveSystemEmailConfig,
   secureDefaultForPort,
   shouldUseMailbox,
   type SettingsEmailFields,
@@ -168,6 +170,68 @@ describe("shouldUseMailbox — the rule that keeps development from reaching a r
 
   it("only production with SMTP fully configured is a real send", () => {
     expect(shouldUseMailbox("production", fullyConfigured)).toBe(false);
+  });
+});
+
+describe("isSystemEmailTemplate", () => {
+  it("the 4 account-lifecycle kinds are system; the 2 business-sends-its-own-mail kinds are not", () => {
+    expect(isSystemEmailTemplate("verification")).toBe(true);
+    expect(isSystemEmailTemplate("invitation")).toBe(true);
+    expect(isSystemEmailTemplate("password_reset")).toBe(true);
+    expect(isSystemEmailTemplate("security_notice")).toBe(true);
+    expect(isSystemEmailTemplate("document_delivery")).toBe(false);
+    expect(isSystemEmailTemplate("payment_reminder")).toBe(false);
+  });
+});
+
+describe("resolveSystemEmailConfig — the platform's own transport, never a per-business one", () => {
+  it("with nothing set: no SMTP, no sender, both reasons named in problems", () => {
+    const config = resolveSystemEmailConfig({});
+    expect(config.smtp).toBeNull();
+    expect(isSmtpConfigured(config)).toBe(false);
+    expect(config.problems.some((p) => /SYSTEM_SMTP_HOST/.test(p))).toBe(true);
+    expect(config.problems.some((p) => /SYSTEM_MAIL_FROM_ADDRESS/.test(p))).toBe(true);
+  });
+
+  it("a fully set SYSTEM_* env resolves a usable config, defaulting secure from the port", () => {
+    const config = resolveSystemEmailConfig({
+      SYSTEM_SMTP_HOST: "smtp.titan.email",
+      SYSTEM_SMTP_PORT: "465",
+      SYSTEM_SMTP_USERNAME: "info@finvoyce.com",
+      SYSTEM_SMTP_PASSWORD: "secret",
+      SYSTEM_MAIL_FROM_NAME: "Bille",
+      SYSTEM_MAIL_FROM_ADDRESS: "info@finvoyce.com",
+    });
+    expect(isSmtpConfigured(config)).toBe(true);
+    expect(config.smtp).toEqual({
+      host: "smtp.titan.email",
+      port: 465,
+      secure: true,
+      username: "info@finvoyce.com",
+      password: "secret",
+      allowInvalidCertificate: false,
+    });
+    expect(config.from).toEqual({ name: "Bille", address: "info@finvoyce.com" });
+    expect(config.sources.smtp).toBe("environment");
+    expect(config.sources.from).toBe("environment");
+  });
+
+  it("never reads anything from `stored`/`settings` — it takes no such input at all", () => {
+    // Type-level guarantee as much as a runtime one: `ResolveSystemInput`
+    // (unlike `ResolveInput`) has no `stored` or `settings` field, so a
+    // per-business SMTP row or settings row cannot leak into this path.
+    const config = resolveSystemEmailConfig({ SYSTEM_SMTP_HOST: "smtp.titan.email" });
+    expect(config.smtp?.host).toBe("smtp.titan.email");
+  });
+
+  it("a username with no password is still a problem", () => {
+    const config = resolveSystemEmailConfig({
+      SYSTEM_SMTP_HOST: "smtp.titan.email",
+      SYSTEM_SMTP_USERNAME: "info@finvoyce.com",
+      SYSTEM_MAIL_FROM_ADDRESS: "info@finvoyce.com",
+    });
+    expect(config.problems.some((p) => /SYSTEM_SMTP_PASSWORD/.test(p))).toBe(true);
+    expect(isSmtpConfigured(config)).toBe(false);
   });
 });
 

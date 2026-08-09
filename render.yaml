@@ -66,6 +66,26 @@ services:
         sync: false
       - key: R2_BUCKET
         sync: false
+      # System email (Titan Email, info@finvoyce.com) — used ONLY for the 4
+      # account-lifecycle kinds the platform itself sends (verification,
+      # invitation, password reset, security notice). Distinct from, and never
+      # falls back to, a business's own Settings → Email SMTP config, which
+      # still only applies to the 2 kinds a business sends to its own clients
+      # (document delivery, payment reminders). See src/lib/email/config.ts.
+      - key: SYSTEM_SMTP_HOST
+        sync: false
+      - key: SYSTEM_SMTP_PORT
+        sync: false
+      - key: SYSTEM_SMTP_USERNAME
+        sync: false
+      - key: SYSTEM_SMTP_PASSWORD
+        sync: false
+      - key: SYSTEM_SMTP_SECURE
+        sync: false
+      - key: SYSTEM_MAIL_FROM_NAME
+        sync: false
+      - key: SYSTEM_MAIL_FROM_ADDRESS
+        sync: false
 
   # ---------------------------------------------------------------------------
   # Background worker (recurring invoices, payment reminders) — NOT YET READY.

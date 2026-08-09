@@ -46,8 +46,10 @@ export const COLOR = {
  * the system stack `--font-text` falls back to, with Helvetica/Arial at the end
  * for the Windows clients that have neither.
  */
+// Single quotes only: this lands inside double-quoted style="" attributes,
+// where an inner double quote truncates the attribute and kills the declaration.
 export const FONT_STACK =
-  '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
 /** The type ladder, size / line-height / letter-spacing / weight. */
 export const TYPE = {

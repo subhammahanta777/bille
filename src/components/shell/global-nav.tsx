@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { getCurrentUser } from "@/lib/auth/session";
@@ -32,9 +33,15 @@ export async function GlobalNav() {
         >
           <span
             aria-hidden="true"
-            className="flex size-[18px] items-center justify-center rounded-xs bg-on-dark text-fine-print text-ink"
+            className="flex size-[18px] items-center justify-center rounded-xs bg-on-dark p-0.5"
           >
-            B
+            <Image
+              src="/cat-mark-32.png"
+              alt=""
+              width={32}
+              height={32}
+              className="size-full object-contain"
+            />
           </span>
           <span className="sr-only">Bille home</span>
         </Link>
