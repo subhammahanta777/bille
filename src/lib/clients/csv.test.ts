@@ -192,6 +192,11 @@ describe("guessColumnMapping", () => {
     expect(mapping.billingPostalCode).toBe(4);
   });
 
+  it("maps Billdu's 'Business name' export header", () => {
+    const mapping = guessColumnMapping(["Business name", "Contact person", "E-mails"]);
+    expect(mapping.companyName).toBe(0);
+  });
+
   it("never assigns one column to two fields", () => {
     const mapping = guessColumnMapping(["Company", "Company number"]);
     expect(mapping.companyName).toBe(0);

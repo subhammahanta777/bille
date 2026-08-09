@@ -281,7 +281,16 @@ export function normaliseHeader(header: string): string {
 }
 
 const ALIASES: Record<ClientFieldKey, readonly string[]> = {
-  companyName: ["company", "companyname", "client", "clientname", "name", "business", "customer"],
+  companyName: [
+    "company",
+    "companyname",
+    "client",
+    "clientname",
+    "name",
+    "business",
+    "businessname",
+    "customer",
+  ],
   contactPerson: ["contact", "contactperson", "contactname", "person", "attention", "attn"],
   email: ["email", "emailaddress", "mail", "contactemail"],
   phone: ["phone", "phonenumber", "telephone", "tel", "mobile", "contactphone"],
