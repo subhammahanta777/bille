@@ -1,0 +1,78 @@
+# Caddyfile — reverse proxy for Bille, with automatic HTTPS via Let's Encrypt.
+#
+# Assumes the compose network has a service named "app" listening on
+# internal port 3000 (Next.js `next start` default — see root Dockerfile /
+# deploy/docker-compose.yml for the actual service name and port; update the
+# reverse_proxy line below if either differs).
+#
+# SITE_DOMAIN must be set in the environment (e.g. via the compose file's
+# `environment:` block, sourced from a .env file) to your real domain name,
+# e.g. invoices.example.com. Caddy reads it here via {$SITE_DOMAIN} and will
+# automatically obtain and renew a Let's Encrypt certificate for it — no
+# other TLS config needed. DNS for that domain must already point at this
+# VM's public IP before Caddy can complete the ACME HTTP-01 challenge.
+#
+# Optional: to receive Let's Encrypt expiry/problem notices, set ACME_EMAIL
+# in the environment and uncomment this global options block. Leave it
+# commented out (the default) and Caddy works fine without it — do not
+# uncomment with ACME_EMAIL unset, Caddy will fail to start on the empty
+# value.
+#
+# {
+# 	email {$ACME_EMAIL}
+# }
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		# Force HTTPS for a year, including subdomains. Safe to send even
+		# though we don't run any subdomains today — it costs nothing and
+		# protects them by default if one is added later.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		# Stop browsers from MIME-sniffing responses into a different type.
+		X-Content-Type-Options "nosniff"
+		# Bille has no need to be framed by another site — block clickjacking.
+		X-Frame-Options "DENY"
+		# Send full referrer only to our own origin, trim it for cross-origin.
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Don't advertise the proxy software/version.
+		-Server
+	}
+
+	reverse_proxy app:3000
+}
+
+# ---------------------------------------------------------------------------
+# First deploy / no domain yet — bare IP fallback
+# ---------------------------------------------------------------------------
+# Before DNS is pointed at the VM, {$SITE_DOMAIN} above has nothing valid to
+# request a certificate for, so Caddy will fail to start. Until DNS is ready,
+# replace the two blocks above with ONE of the following instead.
+#
+# Option A — plain HTTP only, reachable by the VM's public IP (fine for a
+# quick smoke test, but the app's session cookie requires HTTPS in
+# production — see docs/deployment.md — so login will not work over this):
+#
+#   :80 {
+#   	encode zstd gzip
+#   	reverse_proxy app:3000
+#   }
+#
+# Option B — HTTPS with Caddy's internal (self-signed, not publicly trusted)
+# CA, useful for testing the HTTPS-only code paths (e.g. login) before real
+# DNS/certs exist. Your browser will show a trust warning you have to accept:
+#
+#   :443 {
+#   	tls internal
+#   	encode zstd gzip
+#   	header {
+#   		X-Content-Type-Options "nosniff"
+#   		X-Frame-Options "DENY"
+#   		Referrer-Policy "strict-origin-when-cross-origin"
+#   	}
+#   	reverse_proxy app:3000
+#   }
+#
+# Once DNS resolves to the VM, switch back to the {$SITE_DOMAIN} block above
+# and restart the caddy container to obtain a real certificate.

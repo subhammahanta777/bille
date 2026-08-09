@@ -1,0 +1,55 @@
+import type { Metadata, Viewport } from "next";
+import { Inter } from "next/font/google";
+import "./globals.css";
+
+/*
+ * SF Pro is proprietary and only resolves on Apple platforms. Inter is the
+ * substitute named in DESIGN-apple.md; loading it here means a PDF rendered by
+ * headless Chromium looks the same as the on-screen preview on any host.
+ */
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: {
+    default: "Bille",
+    template: "%s — Bille",
+  },
+  description: "Invoicing and business management.",
+};
+
+/*
+ * The design system is light-dominant by definition — DESIGN-apple.md documents
+ * the daytime variant only and lists dark-mode counterparts as a known gap — so
+ * the shell declares `light` rather than inheriting the OS preference and
+ * half-rendering a scheme that has no tokens.
+ *
+ * `themeColor` must be a literal: it is consumed by the browser's own chrome
+ * (the Android address bar, the iOS status bar), which parses this metadata
+ * before any stylesheet loads and cannot resolve `var(--color-surface-black)`.
+ *
+ * The literal below is *exactly* the value of `--color-surface-black` in
+ * globals.css. It is deliberately that token and not {colors.ink} (#1d1d1f):
+ * browser chrome sits directly above {component.global-nav}, which is
+ * `bg-surface-black`, and the two must match or the strip appears to float on a
+ * lighter band. Pure black is a real palette entry used for that one surface —
+ * see the token block in globals.css — and this is the only hex in src/app or
+ * src/components outside that file. If the token ever changes, change it here
+ * too; there is no way to derive one from the other.
+ */
+export const viewport: Viewport = {
+  colorScheme: "light",
+  // Keep in step with `--color-surface-black` in src/app/globals.css.
+  themeColor: "#000000",
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html lang="en" className={inter.variable}>
+      <body>{children}</body>
+    </html>
+  );
+}

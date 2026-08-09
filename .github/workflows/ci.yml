@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Cancel a superseded run on the same branch/PR — keeps this comfortably
+# inside GitHub's free-tier minutes when someone pushes more than once in a
+# row. Standard runners only; nothing here needs paid or self-hosted infra.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+
+    # Real Postgres + Redis so the integration suite (src/test/integration,
+    # see src/test/README.md) can run against real services instead of mocks,
+    # same premise as ../docker-compose.yml in local dev. These credentials
+    # are throwaway values scoped to this one job's containers — not
+    # production secrets, and never reachable outside this runner.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      # Shape matches src/env.ts; values point at the service containers
+      # above. DATABASE_URL here is the *maintenance* connection the
+      # integration suite's global-setup creates its own disposable
+      # "bille_integration_test" database from (see src/test/support/env.ts) —
+      # it never touches this "postgres" database's own data.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      REDIS_URL: redis://localhost:6379
+      APP_URL: http://localhost:3000
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Runs on whatever Node is preinstalled on the runner image, before the
+      # pinned .nvmrc version is put on PATH below. That's fine and
+      # deliberate: corepack's pnpm shim re-resolves `node` at call time, so
+      # it keeps working once actions/setup-node changes PATH, and having it
+      # in place already is what lets that step's cache: 'pnpm' option find a
+      # pnpm binary to hash against.
+      - name: Enable Corepack
+        run: corepack enable
+
+      # Pinned to match package.json's "packageManager" field
+      # (pnpm@11.20.0). package.json is off limits to this task, so the
+      # version is mirrored here by hand — bump both together if it changes.
+      - name: Activate pinned pnpm version
+        run: corepack prepare pnpm@11.20.0 --activate
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Next.js route types
+        run: pnpm exec next typegen
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Unit tests
+        run: pnpm run test
+
+      # The real integration suite: src/test/integration/**/*.spec.ts against
+      # the postgres/redis services above, exactly as documented in
+      # src/test/README.md. There is no "test:integration" package.json
+      # script — package.json is off limits to this task — so it's invoked
+      # directly the same way that README tells a developer to run it
+      # locally, minus the `docker compose up` (the services: block above
+      # already provides that).
+      - name: Integration tests
+        run: pnpm exec vitest run --config vitest.integration.config.mts

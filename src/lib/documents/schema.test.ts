@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+
+import { toMajorString } from "@/lib/money/money";
+
+import { documentInputSchema, paymentInputSchema, totalsFor } from "./schema";
+
+const validDocument = {
+  documentType: "invoice",
+  clientId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+  issueDate: "2026-04-01",
+  dueDate: "2026-04-15",
+  currency: "GBP",
+  lines: [
+    { description: "Consultancy", quantity: "2", unitPrice: "850.00", taxRatePercent: "20" },
+  ],
+};
+
+describe("documentInputSchema", () => {
+  it("accepts a well-formed document", () => {
+    const parsed = documentInputSchema.safeParse(validDocument);
+    expect(parsed.success).toBe(true);
+  });
+
+  it("refuses a due date before the issue date", () => {
+    const parsed = documentInputSchema.safeParse({
+      ...validDocument,
+      dueDate: "2026-03-01",
+    });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues[0]?.path).toEqual(["dueDate"]);
+    }
+  });
+
+  it("refuses a document with no lines", () => {
+    const parsed = documentInputSchema.safeParse({ ...validDocument, lines: [] });
+    expect(parsed.success).toBe(false);
+  });
+
+  it("refuses a quantity that is not a number", () => {
+    const parsed = documentInputSchema.safeParse({
+      ...validDocument,
+      lines: [{ ...validDocument.lines[0], quantity: "two" }],
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it("refuses a currency that is not an ISO code", () => {
+    const parsed = documentInputSchema.safeParse({ ...validDocument, currency: "pounds" });
+    expect(parsed.success).toBe(false);
+  });
+
+  it("refuses a discount over 100 percent", () => {
+    const parsed = documentInputSchema.safeParse({
+      ...validDocument,
+      lines: [{ ...validDocument.lines[0], discountPercent: "120" }],
+    });
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe("totalsFor", () => {
+  it("produces the same figures the money engine would", () => {
+    const totals = totalsFor({
+      currency: "GBP",
+      lines: [
+        {
+          description: "Consultancy",
+          quantity: "2",
+          unit: "day",
+          unitPrice: "850.00",
+          discountPercent: "0",
+          taxRatePercent: "20",
+          productId: null,
+        },
+      ],
+    });
+
+    expect(toMajorString(totals.netTotal)).toBe("1700.00");
+    expect(toMajorString(totals.taxTotal)).toBe("340.00");
+    expect(toMajorString(totals.total)).toBe("2040.00");
+  });
+
+  it("applies a deposit percentage to the gross total", () => {
+    const totals = totalsFor({
+      currency: "GBP",
+      depositPercent: "25",
+      lines: [
+        {
+          description: "Build",
+          quantity: "1",
+          unit: "",
+          unitPrice: "1000.00",
+          discountPercent: "0",
+          taxRatePercent: "20",
+          productId: null,
+        },
+      ],
+    });
+
+    expect(toMajorString(totals.total)).toBe("1200.00");
+    expect(totals.deposit && toMajorString(totals.deposit)).toBe("300.00");
+    expect(toMajorString(totals.balanceAfterDeposit)).toBe("900.00");
+  });
+
+  it("ignores a blank deposit rather than treating it as zero percent", () => {
+    const totals = totalsFor({
+      currency: "GBP",
+      depositPercent: "",
+      lines: [
+        {
+          description: "Build",
+          quantity: "1",
+          unit: "",
+          unitPrice: "100.00",
+          discountPercent: "0",
+          taxRatePercent: "0",
+          productId: null,
+        },
+      ],
+    });
+
+    expect(totals.deposit).toBeNull();
+  });
+});
+
+describe("paymentInputSchema", () => {
+  it("accepts a payment in major units", () => {
+    const parsed = paymentInputSchema.safeParse({
+      documentId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      amount: "1200.50",
+      paidAt: "2026-04-20",
+      method: "bank_transfer",
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("refuses an unknown payment method", () => {
+    const parsed = paymentInputSchema.safeParse({
+      documentId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      amount: "10.00",
+      paidAt: "2026-04-20",
+      method: "crypto",
+    });
+    expect(parsed.success).toBe(false);
+  });
+});

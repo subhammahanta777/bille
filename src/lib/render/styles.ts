@@ -1,0 +1,423 @@
+/**
+ * The document stylesheet, computed from a {@link RenderTheme}.
+ *
+ * Everything here is an **inline style object**. That is not an email
+ * concession that leaked into the other outputs — it is the mechanism that
+ * makes §5.1.3 true: an inline style cannot be overridden by a host page, cannot
+ * be stripped by an email client, and cannot drift between a `<style>` block
+ * the preview loads and one the PDF does not. The same object literal is
+ * serialised into the preview, the email and the print HTML.
+ *
+ * Sizes are in **points**. A point is the same length in Chromium's print
+ * pipeline as it is on screen, so a 10pt table row measures the same in the PDF
+ * as in the preview; pixels would not.
+ *
+ * There is exactly one source of colour and type here: the theme argument. No
+ * literal hex, no literal font stack, no `!important`.
+ */
+
+import type * as React from "react";
+
+import type { RenderTheme } from "./types";
+
+/** Points, rounded to 2dp so serialised styles are byte-stable. */
+function pt(value: number): string {
+  return `${Math.round(value * 100) / 100}pt`;
+}
+
+export interface DocumentStyles {
+  body: React.CSSProperties;
+  sheet: React.CSSProperties;
+  headerRow: React.CSSProperties;
+  logoImage: React.CSSProperties;
+  title: React.CSSProperties;
+  titleNumber: React.CSSProperties;
+  stamp: React.CSSProperties;
+  sectionLabel: React.CSSProperties;
+  partyCell: React.CSSProperties;
+  partyName: React.CSSProperties;
+  partyLine: React.CSSProperties;
+  metaTable: React.CSSProperties;
+  metaLabel: React.CSSProperties;
+  metaValue: React.CSSProperties;
+  itemsTable: React.CSSProperties;
+  itemsHeadCell: React.CSSProperties;
+  itemsCell: React.CSSProperties;
+  itemsDescription: React.CSSProperties;
+  numeric: React.CSSProperties;
+  totalsLabel: React.CSSProperties;
+  totalsValue: React.CSSProperties;
+  totalsGrandLabel: React.CSSProperties;
+  totalsGrandValue: React.CSSProperties;
+  totalsRule: React.CSSProperties;
+  panel: React.CSSProperties;
+  panelTitle: React.CSSProperties;
+  panelBody: React.CSSProperties;
+  detailKey: React.CSSProperties;
+  detailValue: React.CSSProperties;
+  signatureLine: React.CSSProperties;
+  signatureCaption: React.CSSProperties;
+  footer: React.CSSProperties;
+  footerStrong: React.CSSProperties;
+  watermark: React.CSSProperties;
+  spacer: (points: number) => React.CSSProperties;
+}
+
+/**
+ * Tabular figures, so a money column lines up digit for digit.
+ *
+ * `fontVariantNumeric` is the modern spelling and `fontFeatureSettings` is the
+ * one older rendering paths honour; both are set because a PDF that loses
+ * column alignment is a PDF that looks wrong.
+ */
+export const TABULAR_NUMS: React.CSSProperties = {
+  fontVariantNumeric: "tabular-nums",
+  fontFeatureSettings: '"tnum" 1',
+};
+
+export function buildDocumentStyles(theme: RenderTheme): DocumentStyles {
+  const { colors, fonts } = theme;
+
+  const base = fonts.baseSizePt;
+  const small = base * 0.86;
+  const tiny = base * 0.78;
+  const hairline = `0.75pt solid ${colors.border}`;
+
+  const cellPadding = `${pt(base * 0.45)} ${pt(base * 0.5)}`;
+
+  const bodyText: React.CSSProperties = {
+    fontFamily: fonts.body,
+    fontSize: pt(base),
+    lineHeight: String(fonts.lineHeight),
+    color: colors.text,
+  };
+
+  return {
+    body: {
+      ...bodyText,
+      margin: "0",
+      padding: "0",
+      backgroundColor: colors.background,
+      WebkitTextSizeAdjust: "100%",
+    },
+    sheet: {
+      ...bodyText,
+      backgroundColor: colors.background,
+      width: "100%",
+      borderCollapse: "collapse",
+    },
+    headerRow: {
+      verticalAlign: "top",
+      paddingBottom: pt(base * 1.2),
+    },
+    logoImage: {
+      display: "block",
+      width: pt(theme.logo.widthPt),
+      maxWidth: "100%",
+      height: "auto",
+      border: "0",
+    },
+    title: {
+      fontFamily: fonts.heading,
+      fontSize: pt(fonts.headingSizePt),
+      lineHeight: "1.1",
+      fontWeight: 600,
+      letterSpacing: pt(fonts.headingSizePt * -0.012),
+      color: colors.primary,
+      margin: "0",
+    },
+    titleNumber: {
+      fontFamily: fonts.heading,
+      fontSize: pt(base * 1.15),
+      fontWeight: 600,
+      color: colors.text,
+      margin: "0",
+      ...TABULAR_NUMS,
+    },
+    stamp: {
+      display: "inline-block",
+      padding: `${pt(tiny * 0.35)} ${pt(tiny * 0.8)}`,
+      backgroundColor: colors.secondary,
+      color: colors.mutedText,
+      border: hairline,
+      borderRadius: pt(tiny),
+      fontFamily: fonts.body,
+      fontSize: pt(tiny),
+      fontWeight: 600,
+      letterSpacing: "0.06em",
+      textTransform: "uppercase",
+    },
+    sectionLabel: {
+      fontFamily: fonts.body,
+      fontSize: pt(tiny),
+      fontWeight: 600,
+      letterSpacing: "0.08em",
+      textTransform: "uppercase",
+      color: colors.mutedText,
+      margin: `0 0 ${pt(tiny * 0.5)} 0`,
+    },
+    partyCell: {
+      verticalAlign: "top",
+      paddingRight: pt(base),
+      paddingBottom: pt(base),
+    },
+    partyName: {
+      fontFamily: fonts.heading,
+      fontSize: pt(base * 1.1),
+      fontWeight: 600,
+      color: colors.text,
+      margin: `0 0 ${pt(tiny * 0.35)} 0`,
+    },
+    partyLine: {
+      margin: "0",
+      fontSize: pt(small),
+      lineHeight: String(fonts.lineHeight),
+      color: colors.text,
+    },
+    metaTable: {
+      borderCollapse: "collapse",
+      width: "100%",
+    },
+    metaLabel: {
+      fontSize: pt(small),
+      color: colors.mutedText,
+      textAlign: "left",
+      padding: `${pt(tiny * 0.3)} ${pt(base * 0.6)} ${pt(tiny * 0.3)} 0`,
+      whiteSpace: "nowrap",
+    },
+    metaValue: {
+      fontSize: pt(small),
+      color: colors.text,
+      fontWeight: 600,
+      textAlign: "right",
+      padding: `${pt(tiny * 0.3)} 0`,
+      whiteSpace: "nowrap",
+      ...TABULAR_NUMS,
+    },
+    itemsTable: {
+      width: "100%",
+      borderCollapse: "collapse",
+      fontSize: pt(base),
+    },
+    itemsHeadCell: {
+      backgroundColor: colors.tableHeaderBackground,
+      color: colors.tableHeaderText,
+      fontFamily: fonts.body,
+      fontSize: pt(tiny),
+      fontWeight: 600,
+      letterSpacing: "0.06em",
+      textTransform: "uppercase",
+      textAlign: "left",
+      padding: cellPadding,
+      borderBottom: `1pt solid ${colors.border}`,
+    },
+    itemsCell: {
+      padding: cellPadding,
+      borderBottom: hairline,
+      color: colors.text,
+      verticalAlign: "top",
+      textAlign: "left",
+    },
+    itemsDescription: {
+      whiteSpace: "pre-line",
+    },
+    numeric: {
+      textAlign: "right",
+      whiteSpace: "nowrap",
+      ...TABULAR_NUMS,
+    },
+    totalsLabel: {
+      fontSize: pt(small),
+      color: colors.mutedText,
+      textAlign: "right",
+      padding: `${pt(tiny * 0.4)} ${pt(base * 0.6)} ${pt(tiny * 0.4)} 0`,
+      whiteSpace: "nowrap",
+    },
+    totalsValue: {
+      fontSize: pt(small),
+      color: colors.text,
+      textAlign: "right",
+      padding: `${pt(tiny * 0.4)} 0`,
+      whiteSpace: "nowrap",
+      ...TABULAR_NUMS,
+    },
+    totalsGrandLabel: {
+      fontFamily: fonts.heading,
+      fontSize: pt(base * 1.05),
+      fontWeight: 600,
+      color: colors.text,
+      backgroundColor: colors.totalsHighlight,
+      textAlign: "right",
+      padding: `${pt(base * 0.5)} ${pt(base * 0.6)} ${pt(base * 0.5)} ${pt(base * 0.6)}`,
+      whiteSpace: "nowrap",
+      borderTop: `1pt solid ${colors.primary}`,
+    },
+    totalsGrandValue: {
+      fontFamily: fonts.heading,
+      fontSize: pt(base * 1.25),
+      fontWeight: 700,
+      color: colors.primary,
+      backgroundColor: colors.totalsHighlight,
+      textAlign: "right",
+      padding: `${pt(base * 0.5)} ${pt(base * 0.6)}`,
+      whiteSpace: "nowrap",
+      borderTop: `1pt solid ${colors.primary}`,
+      ...TABULAR_NUMS,
+    },
+    totalsRule: {
+      borderTop: hairline,
+      padding: "0",
+      fontSize: "0",
+      lineHeight: "0",
+    },
+    panel: {
+      backgroundColor: colors.secondary,
+      border: hairline,
+      borderRadius: pt(base * 0.6),
+      padding: pt(base * 0.8),
+      verticalAlign: "top",
+    },
+    panelTitle: {
+      fontFamily: fonts.body,
+      fontSize: pt(tiny),
+      fontWeight: 600,
+      letterSpacing: "0.08em",
+      textTransform: "uppercase",
+      color: colors.mutedText,
+      margin: `0 0 ${pt(tiny * 0.5)} 0`,
+    },
+    panelBody: {
+      margin: "0",
+      fontSize: pt(small),
+      lineHeight: String(fonts.lineHeight),
+      color: colors.text,
+      whiteSpace: "pre-line",
+    },
+    detailKey: {
+      fontSize: pt(small),
+      color: colors.mutedText,
+      padding: `${pt(tiny * 0.25)} ${pt(base * 0.6)} ${pt(tiny * 0.25)} 0`,
+      textAlign: "left",
+      verticalAlign: "top",
+      whiteSpace: "nowrap",
+    },
+    detailValue: {
+      fontSize: pt(small),
+      color: colors.text,
+      fontWeight: 600,
+      padding: `${pt(tiny * 0.25)} 0`,
+      textAlign: "left",
+      verticalAlign: "top",
+      ...TABULAR_NUMS,
+    },
+    signatureLine: {
+      borderBottom: `0.75pt solid ${colors.text}`,
+      height: pt(base * 2.6),
+    },
+    signatureCaption: {
+      fontSize: pt(tiny),
+      color: colors.mutedText,
+      paddingTop: pt(tiny * 0.4),
+    },
+    footer: {
+      fontSize: pt(tiny),
+      lineHeight: String(fonts.lineHeight),
+      color: colors.mutedText,
+      textAlign: "center",
+      margin: "0",
+      whiteSpace: "pre-line",
+    },
+    footerStrong: {
+      fontSize: pt(small),
+      lineHeight: String(fonts.lineHeight),
+      color: colors.text,
+      textAlign: "center",
+      margin: "0",
+    },
+    watermark: {
+      position: "absolute",
+      top: "40%",
+      left: "0",
+      right: "0",
+      textAlign: "center",
+      fontFamily: fonts.heading,
+      fontSize: pt(fonts.headingSizePt * 4),
+      fontWeight: 700,
+      letterSpacing: "0.12em",
+      color: colors.secondary,
+      opacity: 0.65,
+      transform: "rotate(-24deg)",
+      pointerEvents: "none",
+    },
+    spacer: (points: number) => ({
+      height: pt(points),
+      fontSize: "0",
+      lineHeight: "0",
+    }),
+  };
+}
+
+/**
+ * The page-level CSS each output needs *around* the shared tree.
+ *
+ * This is the only place the three modes differ, and it is deliberately limited
+ * to page geometry and pagination — never to colour, type or spacing, all of
+ * which come from the inline styles above and are therefore identical.
+ */
+export function pageCss(theme: RenderTheme, mode: "preview" | "email" | "print"): string {
+  const { page } = theme;
+
+  const shared = `
+    html, body { margin: 0; padding: 0; }
+    * { box-sizing: border-box; }
+    img { border: 0; outline: none; text-decoration: none; -ms-interpolation-mode: bicubic; }
+    table { border-collapse: collapse; }
+    /* Repeating table headers across page breaks (§4.2 print-ready output). */
+    thead { display: table-header-group; }
+    tfoot { display: table-footer-group; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+  `;
+
+  if (mode === "print") {
+    return `${shared}
+    @page {
+      size: ${page.size};
+      margin: ${page.marginTopMm}mm ${page.marginRightMm}mm ${page.marginBottomMm}mm ${page.marginLeftMm}mm;
+    }
+    body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .bille-sheet { width: 100%; }
+    .bille-avoid-break { page-break-inside: avoid; break-inside: avoid; }
+    `;
+  }
+
+  if (mode === "email") {
+    return `${shared}
+    body { width: 100% !important; background-color: ${theme.colors.secondary}; }
+    .bille-shell { width: 100%; }
+    @media only screen and (max-width: 620px) {
+      .bille-sheet { width: 100% !important; }
+      .bille-stack { display: block !important; width: 100% !important; }
+    }
+    `;
+  }
+
+  return `${shared}
+    body { background-color: ${theme.colors.secondary}; padding: ${page.marginTopMm}mm 0; }
+    .bille-sheet {
+      width: ${page.size === "Letter" ? "216mm" : "210mm"};
+      max-width: 100%;
+      margin: 0 auto;
+      padding: ${page.marginTopMm}mm ${page.marginRightMm}mm ${page.marginBottomMm}mm ${page.marginLeftMm}mm;
+      background-color: ${theme.colors.background};
+      border: 0.75pt solid ${theme.colors.border};
+    }
+    @media only screen and (max-width: 760px) {
+      body { padding: 0; }
+      .bille-sheet { border: 0; padding: 16px; }
+    }
+    @media print {
+      body { background: none; padding: 0; }
+      .bille-sheet { width: auto; border: 0; margin: 0; padding: 0; }
+    }
+  `;
+}

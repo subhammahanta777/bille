@@ -1,0 +1,177 @@
+# Bille — production stack.
+#
+# Run from the repo root:
+#   docker compose -f deploy/docker-compose.prod.yml up -d
+#
+# See deploy/README.md for first-time setup, migrations, and troubleshooting.
+#
+# Services: db (Postgres), redis, app (Next.js, built from the root
+# Dockerfile), migrate (one-off migration runner, see below), worker
+# (placeholder — see below), caddy (reverse proxy / TLS). Only caddy
+# publishes ports to the host; everything else is reachable solely over the
+# "internal" network defined at the bottom of this file.
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file:
+      - ./postgres/postgres.env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # No `ports:` — Postgres must never be reachable from outside the VM.
+    networks:
+      - internal
+    healthcheck:
+      # $$ (not $) — this must be expanded by the container's own shell from
+      # env_file at runtime, not by `docker compose` itself from the host
+      # environment (which has no idea what these values are and would
+      # silently substitute blank strings).
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    # No `ports:` — Redis must never be reachable from outside the VM.
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: bille-app:latest
+    restart: unless-stopped
+    env_file:
+      - ./.env.production
+    environment:
+      # Pinned explicitly rather than relying on the image's WORKDIR: this
+      # way the upload volume is correct regardless of how the Dockerfile
+      # lays out the app. See src/lib/brand/storage.ts — BILLE_UPLOAD_DIR
+      # overrides the default of `<cwd>/uploads`.
+      BILLE_UPLOAD_DIR: /app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_uploads:/app/uploads
+    # No `ports:` — only Caddy is reachable from outside the VM; Caddy
+    # reaches this service by its service name on the internal network
+    # (see deploy/Caddyfile, `reverse_proxy app:3000`).
+    networks:
+      - internal
+
+  # ---------------------------------------------------------------------
+  # migrate — one-off migration runner, NOT a long-running service.
+  #
+  # Deliberately targets the "build" stage, not the "app" image (the
+  # runtime/final stage): the runtime image is a pruned Next.js standalone
+  # output that only carries the production dependencies the web server
+  # actually imports, so it never has `drizzle-kit` (a devDependency) or a
+  # working `pnpm` (corepack is only enabled in the deps/build stages).
+  # "build" already has the full node_modules (incl. devDependencies) and a
+  # working pnpm, so `pnpm run db:migrate` (drizzle-kit migrate) just works
+  # here. Invoke with:
+  #   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production \
+  #     --profile tools run --rm migrate
+  # (the "tools" profile keeps it out of `docker compose up`/`up -d`, which
+  # would otherwise try to start it as a persistent service).
+  migrate:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: build
+    image: bille-migrate:latest
+    profiles:
+      - tools
+    env_file:
+      - ./.env.production
+    command: ["pnpm", "run", "db:migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # ---------------------------------------------------------------------
+  # worker — PLACEHOLDER, not a running service yet.
+  #
+  # There is no standalone worker script in this codebase — and per the
+  # header comment on src/lib/email/worker.ts, there deliberately can't be
+  # one: every module on the path from there to actually sending mail opens
+  # with `import "server-only"`, which only resolves under the
+  # `react-server` module-resolution condition Next.js's own build/dev
+  # pipeline sets. A bare `tsx`/`node` process doesn't get that condition,
+  # so a plain "run this file as a script" worker isn't viable here. That
+  # file's own doc comment says the intended integration is calling
+  # `startEmailWorker()` from a Next.js `instrumentation.ts` `register()`
+  # hook (gated on `process.env.NEXT_RUNTIME === "nodejs"`) so the worker
+  # lives inside the same process as the Next server and inherits its
+  # module resolution — which, if that's how it ends up wired, means the
+  # BullMQ worker may end up running *inside* the `app` service instead of
+  # as a separate container, and this placeholder would need deleting
+  # rather than filling in. Do not enable the block below or invent a
+  # start command until an actual entrypoint exists — check
+  # src/lib/email/worker.ts and instrumentation.ts (does it even exist
+  # yet?) for what's actually true at that point.
+  #
+  # worker:
+  #   build:
+  #     context: ..
+  #     dockerfile: Dockerfile
+  #   image: bille-app:latest
+  #   restart: unless-stopped
+  #   command: ["REPLACE_ME — no real entrypoint exists yet, see the comment above"]
+  #   env_file:
+  #     - ./.env.production
+  #   depends_on:
+  #     db:
+  #       condition: service_healthy
+  #     redis:
+  #       condition: service_healthy
+  #   networks:
+  #     - internal
+  # ---------------------------------------------------------------------
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    env_file:
+      # Supplies SITE_DOMAIN (and optional ACME_EMAIL) that deploy/Caddyfile
+      # reads via {$SITE_DOMAIN} / {$ACME_EMAIL}.
+      - ./.env.production
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  app_uploads:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,77 @@
+# Render Blueprint — https://render.com/docs/blueprint-spec
+#
+# Reads automatically when you create a "New > Blueprint" in the Render
+# dashboard pointed at this repo. Builds and runs the SAME Dockerfile already
+# verified against a local build (see docs/deployment-render.md for the one
+# known, currently-unresolved build blocker before this can deploy for real).
+#
+# Render's infrastructure is x86_64, which is exactly why this path was
+# chosen over a free ARM VM: Puppeteer's self-managed Chromium (used for PDF
+# generation) has no Linux ARM64 build at all, only x86_64 — see the ARM64
+# note at the top of the root Dockerfile for the full story.
+#
+# Database and Redis are NOT defined here. Render's own free-tier Postgres/Key
+# Value offerings have retention limits that don't suit a business's live
+# financial records — Neon (Postgres) and Upstash (Redis) are used instead,
+# both external, both free-tier, neither requiring a card at signup as of
+# when this was written (verify current policy at signup — these things
+# change). Their connection strings are entered as manual env vars below
+# (`sync: false`), never committed to this file or the repo.
+
+services:
+  - type: web
+    name: bille
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    # Pick the region closest to your users; this has no bearing on cost on
+    # the free plan. Render's own list: https://render.com/docs/regions
+    # Set to match the Neon Postgres project's region (Singapore) — the app
+    # and database being in the same region keeps every query latency low.
+    # Change this if the Neon project ends up somewhere else.
+    region: singapore
+    # /login renders a real 200 for an unauthenticated caller (confirmed via a
+    # live browser check against this app) — a safe, stable health-check
+    # target that doesn't depend on any data existing yet.
+    healthCheckPath: /login
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Neon connection string, e.g. postgresql://user:pass@ep-xxxx.region.aws.neon.tech/dbname?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      # Upstash Redis — the TCP/TLS connection string (rediss://...), NOT
+      # Upstash's REST API URL. BullMQ talks real Redis protocol over TCP; the
+      # REST endpoint will not work here. See docs/deployment-render.md.
+      - key: REDIS_URL
+        sync: false
+      # Fill in once you know it: Render assigns https://bille-<hash>.onrender.com
+      # on first deploy, or your own domain if you attach one afterward. Used
+      # to build links in emails and PDFs — see src/env.ts.
+      - key: APP_URL
+        sync: false
+
+  # ---------------------------------------------------------------------------
+  # Background worker (recurring invoices, payment reminders) — NOT YET READY.
+  # As of when this file was written there is no worker entrypoint script and
+  # no `ioredis`/BullMQ-worker dependency committed to the repo yet (that work
+  # is still in progress). Uncomment and fill in `dockerCommand` once
+  # `src/workers/**` (or equivalent) exists — same image as the web service,
+  # different start command, its own DATABASE_URL/REDIS_URL env vars (can
+  # reuse the same Neon/Upstash instances as the web service).
+  # ---------------------------------------------------------------------------
+  # - type: worker
+  #   name: bille-worker
+  #   runtime: docker
+  #   dockerfilePath: ./Dockerfile
+  #   dockerContext: .
+  #   dockerCommand: node path/to/worker-entrypoint.js
+  #   plan: free
+  #   envVars:
+  #     - key: NODE_ENV
+  #       value: production
+  #     - key: DATABASE_URL
+  #       sync: false
+  #     - key: REDIS_URL
+  #       sync: false

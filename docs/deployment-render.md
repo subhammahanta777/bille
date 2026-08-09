@@ -1,0 +1,138 @@
+# Deploying Bille: Render + Neon + Upstash (no credit card required)
+
+This is the active deployment path — chosen specifically because none of the
+three providers below require a credit card to use their free tier (verify
+this is still true when you sign up; provider policies change over time and
+this document can't guarantee it).
+
+`docs/deployment.md` describes an alternative, self-managed-VM path. It is
+**not** the active plan — it assumed a free VM from a provider like Oracle
+Cloud, which turned out to require a card for identity verification. Keep it
+only for reference if circumstances change later.
+
+## Known blocker — read this first
+
+As of the last verification pass, **the production Docker image does not yet
+build successfully.** A real `docker build .` run against this repo fails
+during `pnpm run build` with:
+
+```
+Error: You're importing a component that imports react-dom/server. To fix it,
+render or return the content directly as a Server Component instead.
+```
+
+in both `src/lib/render/render.ts:16` and `src/lib/export/pdf.ts:23` — both
+call `renderToStaticMarkup` from `react-dom/server` directly from a module
+that's reachable from an App Route / Server Component, which Next.js 16
+rejects at build time. This is an application code issue, not a deployment
+config issue, and it sits in files that were still being actively built when
+this doc was written. **Do not attempt a real Render deploy until this is
+fixed and a local `docker build .` completes successfully.**
+
+Everything else in this document — account creation, the three services, env
+var wiring — can be done in parallel with that fix; none of it depends on the
+image actually building yet.
+
+## 1. Create the three accounts
+
+None of these require a payment method for their free tier as of when this
+was written. Do them in any order; they don't depend on each other.
+
+### Neon (Postgres)
+
+1. Sign up at [neon.tech](https://neon.tech).
+2. Create a project. Pick a region close to where Render will run (see step
+   3) to keep latency low — they don't have to match exactly.
+3. Neon gives you a connection string immediately on project creation, of the
+   form:
+   ```
+   postgresql://<user>:<password>@<host>.neon.tech/<database>?sslmode=require
+   ```
+   Copy it — this is your `DATABASE_URL`. Keep the `?sslmode=require` suffix;
+   Neon requires TLS.
+
+### Upstash (Redis)
+
+1. Sign up at [upstash.com](https://upstash.com).
+2. Create a Redis database (their core "Redis" product — real Redis protocol
+   over TCP, not their separate REST-only offering).
+3. On the database's detail page, find the **TCP connection string** — it
+   looks like:
+   ```
+   rediss://default:<password>@<host>.upstash.io:<port>
+   ```
+   **This is the one you want.** Upstash also shows a REST API URL
+   (`https://...upstash.io`) on the same page — do not use that one here.
+   BullMQ (which Bille uses for scheduled jobs) talks real Redis protocol via
+   `ioredis`, not HTTP, so only the `rediss://` TCP string works. This is the
+   single most common mistake when wiring Upstash into a BullMQ app — worth
+   double-checking before moving on.
+
+### Render (app hosting)
+
+1. Sign up at [render.com](https://render.com), connecting your GitHub
+   account so it can see the `bille` repo once it's pushed.
+2. Don't create a service yet — do that in step 3 below, once the Docker
+   build issue is fixed and the code is pushed.
+
+## 2. Push the code
+
+Once the build issue above is fixed (confirm with a real `docker build .`
+that completes), the repo gets pushed to
+[github.com/subhammahanta777/bille](https://github.com/subhammahanta777/bille).
+
+## 3. Deploy on Render
+
+1. In the Render dashboard: **New > Blueprint**, pick the `bille` repo.
+   Render reads `render.yaml` at the repo root automatically and proposes the
+   `bille` web service defined there.
+2. Before the first deploy, Render will prompt for the env vars marked
+   `sync: false` in `render.yaml`. Fill in:
+   - `DATABASE_URL` — the Neon connection string from step 1.
+   - `REDIS_URL` — the Upstash **TCP** (`rediss://`) string from step 1.
+   - `APP_URL` — leave a placeholder for now (e.g. `https://placeholder`);
+     Render assigns the real URL (`https://bille-<hash>.onrender.com`) once
+     the service exists. Come back and update this env var to the real URL
+     after the first deploy, then trigger a redeploy — it's used to build
+     links in outgoing emails and PDFs, so it needs to be correct before
+     those features matter, not before the very first deploy.
+3. Deploy. Render builds the Dockerfile and starts the container.
+   `deploy/docker-entrypoint.sh` runs database migrations automatically on
+   every start (via `drizzle-kit migrate`, which is idempotent — safe to run
+   on every restart) before the server begins accepting requests.
+4. Once it's live, open the Render-assigned URL. You should see the login
+   page. **Do not** run `pnpm run db:seed` against this database — that
+   script creates a well-known test password
+   (`owner@bille.test` / `password123`) and must never touch real data.
+
+## 4. Creating the first real owner account
+
+At the time of writing, there is no first-run setup wizard yet (that work
+was in progress). Until it lands, the only way to get a real owner account
+into a fresh production database is to insert one directly — ask whoever
+finishes that feature for the current recommended way to do this safely, or
+watch for the setup wizard itself, which is meant to replace this step
+entirely.
+
+## 5. Known gaps in this path
+
+Be aware of these before relying on this deployment for real client data:
+
+- **Uploaded logos do not persist.** Render's free tier has no persistent
+  disk option. Every redeploy or restart wipes anything written to
+  `/app/uploads` inside the container. Fine while getting the app live;
+  needs external object storage (or a paid Render instance with a disk)
+  before real branding assets are uploaded and relied on.
+- **The background worker isn't deployed yet** (see the commented-out
+  `bille-worker` service in `render.yaml`) — recurring invoices and payment
+  reminders will not fire until it exists and is enabled.
+- **No automated Postgres backups.** Neon's free tier has its own retention
+  window (check their current docs) but that isn't a substitute for your own
+  backup discipline once real data is in there.
+- **Render's free web service sleeps after ~15 minutes of no traffic** and
+  takes a noticeable few seconds to wake on the next request — acceptable
+  for getting started, worth knowing before a client clicks a payment link
+  during a quiet period and waits longer than expected.
+- SMTP, payment-provider, and Xero credentials are configured through the
+  app's own Settings UI after deploy, not as Render env vars — don't go
+  looking for them in `render.yaml`.

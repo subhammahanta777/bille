@@ -1,0 +1,127 @@
+import "server-only";
+
+/**
+ * The daily reminder evaluator (§5 — "automatic payment reminders, including
+ * reminder timing and message content"). This is the function the BullMQ
+ * repeatable job in `./queue.ts` calls once a day; it is also just a plain
+ * async function, so the integration suite calls it directly without needing
+ * a live queue.
+ *
+ * Per rule, per document, exactly once: `isRuleDue` below is the whole
+ * decision, kept pure and exported so it has its own unit test independent of
+ * the database plumbing around it. The plumbing's own job is small — list
+ * candidates, check the dedup record, send, record — and unit-tested with the
+ * collaborators mocked in `evaluate.test.ts`.
+ *
+ * A rule fires on `diffDays >= rule.offsetDays`, not `===`. A daily job that
+ * missed a day (the process was down, Redis was unreachable) still catches up
+ * the next time it runs, because the dedup record — not the calendar date —
+ * is what stops a rule firing twice. The trade-off: if the evaluator is down
+ * for a week, every qualifying rule fires in the same run once it comes back,
+ * rather than staying silent for the missed days.
+ */
+
+import { readSettingsRow } from "@/lib/email/settings-read";
+import { queueEmail } from "@/lib/email/queue";
+import { format as formatMoney } from "@/lib/money/money";
+import { daysBetween, documentTypeLabel, formatDate, todayIso } from "@/lib/documents/types";
+import { env } from "@/env";
+import type { ReminderRule, Settings } from "@/db/schema";
+
+import { listReminderCandidates, type ReminderCandidate } from "./candidates";
+import { reminderAlreadySent, recordReminderSent } from "./log";
+import { renderTemplateString } from "./template";
+
+/** Pure trigger predicate — exported for its own unit test. */
+export function isRuleDue(rule: ReminderRule, diffDays: number): boolean {
+  return rule.enabled && diffDays >= rule.offsetDays;
+}
+
+function viewUrlFor(documentId: string): string {
+  return `${env.APP_URL.replace(/\/+$/, "")}/invoices/${documentId}`;
+}
+
+function messageFor(
+  settingsRow: Settings,
+  candidate: ReminderCandidate,
+  locale: string,
+): string | null {
+  if (!settingsRow.reminderBodyTemplate) return null;
+  return renderTemplateString(settingsRow.reminderBodyTemplate, {
+    businessName: settingsRow.businessName ?? "",
+    documentTypeLabel: documentTypeLabel("invoice"),
+    number: candidate.number ?? "",
+    clientContact: candidate.clientContact ?? candidate.clientName,
+    total: formatMoney(candidate.amountDue, locale),
+    dueDate: formatDate(candidate.dueDate),
+  });
+}
+
+export interface ReminderEvaluationResult {
+  /** Invoices examined (unpaid/overdue, with a due date and a client email). */
+  candidates: number;
+  /** Reminders actually sent this run. */
+  sent: number;
+  /** Rule matched but a reminder was already on record for it — the
+   * double-send guard doing its job, not an error. */
+  alreadySent: number;
+}
+
+export async function evaluateReminders(
+  today: string = todayIso(),
+): Promise<ReminderEvaluationResult> {
+  const settingsRow = await readSettingsRow();
+  const rules = (settingsRow?.reminderRules ?? []).filter((rule) => rule.enabled);
+
+  if (!settingsRow || !settingsRow.remindersEnabled || rules.length === 0) {
+    return { candidates: 0, sent: 0, alreadySent: 0 };
+  }
+
+  const candidates = await listReminderCandidates();
+  const locale = settingsRow.defaultLocale ?? "en-GB";
+
+  let sent = 0;
+  let alreadySent = 0;
+
+  for (const candidate of candidates) {
+    const diffDays = daysBetween(candidate.dueDate, today);
+
+    for (const rule of rules) {
+      if (!isRuleDue(rule, diffDays)) continue;
+
+      if (await reminderAlreadySent(candidate.id, rule.offsetDays)) {
+        alreadySent += 1;
+        continue;
+      }
+
+      await queueEmail(
+        "payment_reminder",
+        { address: candidate.clientEmail, name: candidate.clientContact ?? candidate.clientName },
+        {
+          documentTypeLabel: documentTypeLabel("invoice"),
+          documentNumber: candidate.number ?? "—",
+          clientName: candidate.clientContact ?? candidate.clientName,
+          dueDate: candidate.dueDate,
+          amountDue: candidate.amountDue,
+          daysOverdue: diffDays,
+          viewUrl: viewUrlFor(candidate.id),
+          message: messageFor(settingsRow, candidate, locale),
+          paymentInstructions: settingsRow.paymentInstructions ?? undefined,
+          locale,
+        },
+        { entityType: "documents", entityId: candidate.id },
+      );
+
+      await recordReminderSent({
+        documentId: candidate.id,
+        rule,
+        summary: `Payment reminder (${rule.offsetDays >= 0 ? `+${rule.offsetDays}` : rule.offsetDays}d) sent to ${candidate.clientEmail} for ${candidate.number ?? candidate.id}.`,
+        actorId: null,
+      });
+
+      sent += 1;
+    }
+  }
+
+  return { candidates: candidates.length, sent, alreadySent };
+}
