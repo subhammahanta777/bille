@@ -128,6 +128,12 @@ describe("sendEmail — system vs per-business config resolution", () => {
     const [smtp, mail] = deliverViaSmtp.mock.calls[0];
     expect(smtp.host).toBe("business.smtp.test");
     expect(mail.from).toContain("business@example.test");
+    expect(recordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        businessId: "22222222-2222-2222-2222-222222222222",
+        action: "sent",
+      }),
+    );
   });
 
   it("an incomplete system config in production throws instead of silently using the dev mailbox", async () => {

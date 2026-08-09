@@ -11,11 +11,14 @@ import { env } from "@/env";
 import { requireOwner } from "@/lib/auth";
 import { isAuthorizationError } from "@/lib/auth/rbac";
 import { forbidden, badRequest } from "@/lib/api/errors";
-import { buildXeroAuthorizeUrl, generateOAuthState, XeroOAuthError } from "@/lib/integrations/xero/oauth";
+import {
+  buildXeroAuthorizeUrl,
+  generateOAuthState,
+  XERO_OAUTH_STATE_COOKIE,
+  XeroOAuthError,
+} from "@/lib/integrations/xero/oauth";
 
 export const dynamic = "force-dynamic";
-
-export const XERO_OAUTH_STATE_COOKIE = "bille_xero_oauth_state";
 
 export async function GET(): Promise<Response> {
   let user;

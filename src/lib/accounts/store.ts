@@ -55,6 +55,7 @@ export interface AccountTokenRow {
 }
 
 let ensured: Promise<void> | null = null;
+const EMAIL_VERIFICATION_ROLLOUT_MARKER = "rollout:email-verification-v1";
 
 /**
  * Idempotent bootstrap. Always runs on the top-level pool, never on a
@@ -102,8 +103,39 @@ function ensureAccountTokensTable(): Promise<void> {
     await db.execute(
       sql`create index if not exists account_tokens_business_kind_idx on account_tokens (business_id, kind)`,
     );
-  })();
+
+    // Grandfather existing users exactly once. The marker and backfill share
+    // one statement, so concurrent app processes cannot both run the rollout.
+    // New signups call `prepareAccountTokenStore()` before inserting the user.
+    await db.execute(sql`
+      with rollout as (
+        insert into account_tokens (token_hash, kind, email, expires_at, used_at)
+        values (${EMAIL_VERIFICATION_ROLLOUT_MARKER}, 'verify_email', 'rollout@invalid', now(), now())
+        on conflict (token_hash) do nothing
+        returning 1
+      )
+      insert into account_tokens (token_hash, kind, email, user_id, expires_at, used_at)
+      select 'grandfathered:' || u.id, 'verify_email', lower(u.email), u.id, now(), now()
+      from users u cross join rollout
+      where not exists (
+        select 1 from account_tokens t
+        where t.user_id = u.id
+          and t.kind = 'verify_email'
+          and lower(t.email) = lower(u.email)
+          and t.used_at is not null
+      )
+      on conflict (token_hash) do nothing
+    `);
+  })().catch((error) => {
+    ensured = null;
+    throw error;
+  });
   return ensured;
+}
+
+/** Initialize the token store and run any one-time rollout before creating a user. */
+export function prepareAccountTokenStore(): Promise<void> {
+  return ensureAccountTokensTable();
 }
 
 function normaliseEmail(email: string): string {
@@ -216,9 +248,18 @@ export async function findAccountTokenById(
   return record ? toRow(record) : null;
 }
 
-export async function consumeAccountToken(id: string, conn: Db = db): Promise<void> {
+export async function consumeAccountToken(id: string, conn: Db = db): Promise<boolean> {
   await ensureAccountTokensTable();
-  await conn.execute(sql`update account_tokens set used_at = now() where id = ${id}`);
+  const rows = (await conn.execute(sql`
+    update account_tokens
+    set used_at = now()
+    where id = ${id}
+      and used_at is null
+      and revoked_at is null
+      and expires_at > now()
+    returning id
+  `)) as unknown as Record<string, unknown>[];
+  return rows.length > 0;
 }
 
 export async function revokeAccountToken(id: string, conn: Db = db): Promise<void> {
@@ -254,7 +295,7 @@ export async function latestAccountTokenIssuedAt(
   await ensureAccountTokensTable();
   const rows = (await conn.execute(sql`
     select created_at from account_tokens
-    where lower(email) = ${normaliseEmail(email)} and kind = ${kind}
+    where lower(email) = ${normaliseEmail(email)} and kind = ${kind} and revoked_at is null
     order by created_at desc
     limit 1
   `)) as unknown as Record<string, unknown>[];
@@ -281,6 +322,36 @@ export async function isEmailVerified(
     limit 1
   `)) as unknown as Record<string, unknown>[];
   return rows.length > 0;
+}
+
+/**
+ * Record `email` as proven-controlled by `userId`, without ever putting a live
+ * token on the wire: the row is inserted already-consumed (`used_at = now()`,
+ * expired, and with a token hash no real token can produce), because
+ * `isEmailVerified` reads *consumed* rows and nothing else.
+ *
+ * The caller is asserting the person already proved control by some other
+ * token-based route — accepting an emailed invitation is the case that exists
+ * — so re-mailing them a verification link would ask them to prove the same
+ * thing twice. Idempotent: a second call for an address that already reads as
+ * verified does nothing.
+ */
+export async function markEmailVerified(
+  userId: string,
+  email: string,
+  conn: Db = db,
+): Promise<void> {
+  await ensureAccountTokensTable();
+  if (await isEmailVerified(userId, email, conn)) return;
+
+  const now = new Date().toISOString();
+  await conn.execute(sql`
+    insert into account_tokens (token_hash, kind, email, user_id, expires_at, used_at)
+    values (
+      ${`verified:${crypto.randomUUID()}`}, 'verify_email', ${normaliseEmail(email)},
+      ${userId}, ${now}, ${now}
+    )
+  `);
 }
 
 export interface PendingInvitationRow {

@@ -21,6 +21,7 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 
+import { db } from "@/db/client";
 import { authenticate, changePassword, findUserById } from "@/lib/auth";
 import { findUserByEmail } from "@/lib/auth/store";
 import { createSession, getSession } from "@/lib/auth/session";
@@ -40,6 +41,7 @@ import {
   createAccountToken,
   findActiveAccountToken,
   latestAccountTokenIssuedAt,
+  revokeAccountToken,
   revokeActiveAccountTokens,
 } from "./store";
 import { RESEND_COOLDOWN_MS, RESET_TTL_MS } from "./tokens";
@@ -100,24 +102,34 @@ export async function requestPasswordResetAction(
     if (!throttled) {
       await revokeActiveAccountTokens(email, "password_reset");
       const { ipAddress } = await requestOrigin();
-      const { token } = await createAccountToken({
+      const { token, row } = await createAccountToken({
         kind: "password_reset",
         email,
         ttlMs: RESET_TTL_MS,
         userId: user.id,
       });
 
-      await queueEmail(
-        "password_reset",
-        email,
-        {
-          name: user.name,
-          resetUrl: `${env.APP_URL}/reset/${token}`,
-          expiresInMinutes: Math.round(RESET_TTL_MS / (60 * 1000)),
-          requestedFromIp: ipAddress,
-        },
-        { businessId: user.businessId, actorId: user.id, entityType: "users", entityId: user.id },
-      );
+      try {
+        const delivery = await queueEmail(
+          "password_reset",
+          email,
+          {
+            name: user.name,
+            resetUrl: `${env.APP_URL}/reset/${token}`,
+            expiresInMinutes: Math.round(RESET_TTL_MS / (60 * 1000)),
+            requestedFromIp: ipAddress,
+          },
+          { businessId: user.businessId, actorId: user.id, entityType: "users", entityId: user.id },
+        );
+        if (delivery.status === "failed") throw new Error(delivery.error ?? "Email delivery failed.");
+      } catch (error) {
+        try {
+          await revokeAccountToken(row.id);
+        } catch (revokeError) {
+          console.error("Could not revoke the undelivered password-reset token.", revokeError);
+        }
+        console.error("Could not send the password-reset email.", error);
+      }
     }
   }
 
@@ -147,13 +159,16 @@ export async function confirmPasswordResetAction(
     return { status: "error", message: "This reset link is invalid or has expired. Request a new one." };
   }
 
-  const user = await findUserById(reset.userId);
-  if (!user || !user.isActive) {
+  const user = await db.transaction(async (tx) => {
+    const current = await findUserById(reset.userId as string, tx);
+    if (!current?.isActive || !(await consumeAccountToken(reset.id, tx))) return null;
+    await changePassword(current.id, parsed.data.password, {}, tx);
+    return current;
+  });
+  if (!user) {
     return { status: "error", message: "This reset link is invalid or has expired. Request a new one." };
   }
 
-  await changePassword(user.id, parsed.data.password);
-  await consumeAccountToken(reset.id);
   await createSession(user.id);
 
   const { ipAddress, userAgent } = await requestOrigin();

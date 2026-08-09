@@ -14,6 +14,7 @@ import { documents, payments, users } from "@/db/schema";
 import { recordPaymentAction } from "@/lib/documents/actions";
 import { emptyPaymentFormState } from "@/lib/documents/schema";
 import { todayIso } from "@/lib/documents/types";
+import { isEmailVerified } from "@/lib/accounts/store";
 import { inviteMemberAction } from "@/lib/team/actions";
 import { emptyTeamFormState } from "@/lib/team/schema";
 
@@ -58,6 +59,11 @@ describe("RBAC refusals at the data layer", () => {
 
     expect(result.status).toBe("success");
     expect(await userCount()).toBe(before + 1);
+    const [created] = await db
+      .select({ id: users.id, email: users.email })
+      .from(users)
+      .where(eq(users.email, "new-hire@fixtures.test"));
+    expect(created && (await isEmailVerified(created.id, created.email))).toBe(true);
   });
 
   it("a team_member cannot record a payment — manage_payments is not in their base grant", async () => {

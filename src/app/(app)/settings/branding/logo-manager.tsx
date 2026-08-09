@@ -204,15 +204,13 @@ function AssetRow({ asset, canEdit }: { asset: BrandAssetSummary; canEdit: boole
 
 function UploadForm() {
   const [state, action, pending] = useActionState(uploadBrandAssetAction, emptyBrandAssetState);
-  const formRef = useRef<HTMLFormElement>(null);
   const errors = state.fieldErrors ?? {};
-
-  React.useEffect(() => {
-    if (state.status === "success") formRef.current?.reset();
-  }, [state.status]);
+  // Submitting with an empty file input can only ever come back as a field
+  // error, so the button stays unavailable until something is actually picked.
+  const [hasFile, setHasFile] = React.useState(false);
 
   return (
-    <form ref={formRef} action={action} className="flex flex-col gap-sm rounded-lg border border-hairline p-md">
+    <form action={action} className="flex flex-col gap-sm rounded-lg border border-hairline p-md">
       <p className="text-caption-strong text-ink">Add a logo</p>
 
       {state.message ? (
@@ -251,6 +249,7 @@ function UploadForm() {
           type="file"
           accept={ACCEPT_ATTRIBUTE}
           disabled={pending}
+          onChange={(event) => setHasFile((event.target.files?.length ?? 0) > 0)}
           aria-invalid={errors.file ? true : undefined}
           aria-describedby={errors.file ? "brand-file-error" : "brand-file-hint"}
           className="w-full rounded-sm border border-hairline bg-canvas px-sm py-[9px] text-ink file:mr-sm file:cursor-pointer file:rounded-pill file:border-0 file:bg-primary file:px-[16px] file:py-[7px] file:text-button-utility file:text-on-primary disabled:cursor-not-allowed disabled:bg-canvas-parchment disabled:text-ink-muted-48"
@@ -258,7 +257,7 @@ function UploadForm() {
       </Field>
 
       <div>
-        <Button type="submit" size="compact" disabled={pending}>
+        <Button type="submit" size="compact" disabled={pending || !hasFile}>
           {pending ? "Uploading…" : "Upload logo"}
         </Button>
       </div>

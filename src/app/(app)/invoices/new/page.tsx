@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { EmptyState, PageHeader, TextLink } from "@/components/ui";
+import { ButtonLink, EmptyState, PageHeader, TextLink } from "@/components/ui";
 import { DocumentEditor, type CatalogueOption } from "@/components/documents/document-editor";
 import { can, currentUserCan, requireUser } from "@/lib/auth";
 import { listClientOptions } from "@/lib/documents/queries";
@@ -56,16 +56,56 @@ export default async function NewDocumentPage({ searchParams }: PageProps<"/invo
   const requested = Array.isArray(params.type) ? params.type[0] : params.type;
   const documentType: DocumentType = isDocumentType(requested) ? requested : "invoice";
 
-  const [clients, defaults, catalogue, numberPreview, canIssue, themes, brandAssets] =
+  const [clients, defaults, catalogue, numberPreview, canIssue, canManageClients, themes, brandAssets] =
     await Promise.all([
       listClientOptions(),
       getDocumentDefaults(),
       getProductsForPicker({ limit: 100 }),
       peekNextNumber(documentType, user.businessId),
       currentUserCan("send_document"),
+      currentUserCan("manage_clients"),
       listThemes(),
       listBrandAssets(),
     ]);
+
+  /*
+   * A document must name a client, and the editor offers them as a fixed list
+   * with no way to create one inline. On a brand-new account that list is
+   * empty, which made this page a dead end: the form rendered in full, the
+   * client dropdown had nothing in it, and saving was impossible with nothing
+   * on screen explaining why or where to go. Say so, and point at the one
+   * route that resolves it.
+   */
+  if (clients.length === 0) {
+    return (
+      <>
+        <PageHeader
+          eyebrow={
+            <TextLink href="/documents" className="text-caption">
+              ← All documents
+            </TextLink>
+          }
+          title={`New ${DOCUMENT_TYPE_META[documentType].label.toLowerCase()}`}
+        />
+        <EmptyState
+          title="Add a client first"
+          description={
+            canManageClients
+              ? `Every ${DOCUMENT_TYPE_META[documentType].label.toLowerCase()} is addressed to a client, and this account does not have one yet. Add a client and you can raise this document straight away.`
+              : `Every ${DOCUMENT_TYPE_META[documentType].label.toLowerCase()} is addressed to a client. Ask an owner or team member with client access to add one first.`
+          }
+          action={canManageClients ? (
+            <div className="flex flex-wrap items-center justify-center gap-sm">
+              <ButtonLink href="/clients/new">Add a client</ButtonLink>
+              <ButtonLink href="/clients/import" variant="secondary">
+                Import from CSV
+              </ButtonLink>
+            </div>
+          ) : undefined}
+        />
+      </>
+    );
+  }
 
   const issueDate = todayIso();
 

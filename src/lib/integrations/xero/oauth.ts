@@ -20,6 +20,8 @@ import { readXeroCredentials } from "./credential-store";
 import { XERO_SCOPES } from "./client";
 import { writeXeroTokenSet } from "./token-store";
 
+export const XERO_OAUTH_STATE_COOKIE = "bille_xero_oauth_state";
+
 export function xeroRedirectUri(): string {
   return `${env.APP_URL.replace(/\/$/, "")}/api/v1/integrations/xero/callback`;
 }

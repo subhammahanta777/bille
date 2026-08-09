@@ -11,9 +11,11 @@ import { cookies } from "next/headers";
 import { requireOwner } from "@/lib/auth";
 import { isAuthorizationError } from "@/lib/auth/rbac";
 import { forbidden } from "@/lib/api/errors";
-import { completeXeroOAuth, XeroOAuthError } from "@/lib/integrations/xero/oauth";
-
-import { XERO_OAUTH_STATE_COOKIE } from "../connect/route";
+import {
+  completeXeroOAuth,
+  XERO_OAUTH_STATE_COOKIE,
+  XeroOAuthError,
+} from "@/lib/integrations/xero/oauth";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +43,7 @@ export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const errorParam = url.searchParams.get("error");
   if (errorParam) {
-    return html("Xero connection declined", `<h1>Connection not completed</h1><p>Xero reported: ${errorParam}</p>`);
+    return html("Xero connection declined", "<h1>Connection not completed</h1><p>Xero declined the connection.</p>");
   }
 
   if (!expectedState || expectedState !== url.searchParams.get("state")) {

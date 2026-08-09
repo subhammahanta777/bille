@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import bcrypt from "bcryptjs";
 
 import {
   MIN_PASSWORD_LENGTH,
@@ -50,8 +51,23 @@ describe("password hashing", () => {
 
   it("embeds the configured cost factor", { timeout: 20_000 }, async () => {
     const hash = await hashPassword("password123");
-    expect(hash).toMatch(new RegExp(`^\\$2[aby]\\$${PASSWORD_HASH_COST}\\$`));
+    expect(hash).toMatch(new RegExp(`^sha256\\$\\$2[aby]\\$${PASSWORD_HASH_COST}\\$`));
     expect(needsRehash(hash)).toBe(false);
+  });
+
+  it("does not truncate passwords after bcrypt's 72-byte limit", { timeout: 20_000 }, async () => {
+    const password = "a".repeat(72) + "original suffix";
+    const hash = await hashPassword(password);
+
+    expect(await verifyPassword(password, hash)).toBe(true);
+    expect(await verifyPassword("a".repeat(72) + "different suffix", hash)).toBe(false);
+  });
+
+  it("accepts legacy bcrypt hashes and flags them for upgrade", { timeout: 20_000 }, async () => {
+    const legacyHash = await bcrypt.hash("password123", 4);
+
+    expect(await verifyPassword("password123", legacyHash)).toBe(true);
+    expect(needsRehash(legacyHash)).toBe(true);
   });
 
   it("flags a weaker hash for upgrade on next login", () => {

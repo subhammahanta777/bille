@@ -13,6 +13,11 @@ function LogoUpload() {
     uploadBrandAssetAction,
     emptyBrandAssetState,
   );
+  // The submit button used to be live with an empty file input, so pressing it
+  // sent a request that could only ever come back as a field error. Tracking
+  // the selection is what lets the control say "pick a file first" by being
+  // unavailable, rather than by failing after a round trip.
+  const [fileName, setFileName] = useState<string | null>(null);
 
   return (
     <form action={formAction} className="flex flex-col gap-sm" noValidate>
@@ -41,6 +46,7 @@ function LogoUpload() {
           type="file"
           name="file"
           accept="image/png,image/jpeg,image/svg+xml"
+          onChange={(event) => setFileName(event.target.files?.[0]?.name ?? null)}
           className="text-body text-ink file:mr-sm file:rounded-pill file:border-0 file:bg-ink file:px-sm file:py-xxs file:text-caption-strong file:text-on-dark"
         />
       </label>
@@ -50,7 +56,7 @@ function LogoUpload() {
           {state.fieldErrors.file}
         </p>
       ) : null}
-      <Button type="submit" size="compact" disabled={pending} className="self-start">
+      <Button type="submit" size="compact" disabled={pending || fileName === null} className="self-start">
         {pending ? "Uploading…" : "Upload logo"}
       </Button>
     </form>

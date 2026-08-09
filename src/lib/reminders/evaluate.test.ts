@@ -125,6 +125,19 @@ describe("evaluateReminders", () => {
     expect(state.recordReminderSent).not.toHaveBeenCalled();
   });
 
+  it("does not record a failed delivery as sent, so a later run can retry it", async () => {
+    state.readSettingsRow.mockResolvedValue(SETTINGS_ROW);
+    state.listReminderCandidates.mockResolvedValue([CANDIDATE]);
+    state.reminderAlreadySent.mockResolvedValue(false);
+    state.queueEmail.mockResolvedValue({ status: "failed", jobId: null, error: "SMTP unavailable" });
+
+    const { evaluateReminders } = await import("./evaluate");
+    const result = await evaluateReminders(BUSINESS_ID, TODAY);
+
+    expect(result).toEqual({ candidates: 1, sent: 0, alreadySent: 0 });
+    expect(state.recordReminderSent).not.toHaveBeenCalled();
+  });
+
   it("catches up every rule whose offset has passed once the job runs, not only the one for exactly today", async () => {
     // Job did not run for a while; today is 20 days past the due date, so both
     // the -3 and the +7 rule are due in the same pass.

@@ -35,6 +35,7 @@ import {
   isEmailVerified as isEmailVerifiedInStore,
   isUniqueViolation,
   latestAccountTokenIssuedAt,
+  revokeAccountToken,
   revokeActiveAccountTokens,
 } from "./store";
 import { RESEND_COOLDOWN_MS, VERIFY_TTL_MS } from "./tokens";
@@ -68,24 +69,30 @@ async function issueVerification(params: {
   newAddress: boolean;
 }): Promise<void> {
   await revokeActiveAccountTokens(params.email, "verify_email");
-  const { token } = await createAccountToken({
+  const { token, row } = await createAccountToken({
     kind: "verify_email",
     email: params.email,
     ttlMs: VERIFY_TTL_MS,
     userId: params.userId,
   });
 
-  await queueEmail(
-    "verification",
-    params.email,
-    {
-      name: params.name,
-      verifyUrl: `${env.APP_URL}/verify/${token}`,
-      expiresInHours: Math.round(VERIFY_TTL_MS / (60 * 60 * 1000)),
-      newAddress: params.newAddress ? params.email : null,
-    },
-    { businessId: params.businessId, actorId: params.userId, entityType: "users", entityId: params.userId },
-  );
+  try {
+    const delivery = await queueEmail(
+      "verification",
+      params.email,
+      {
+        name: params.name,
+        verifyUrl: `${env.APP_URL}/verify/${token}`,
+        expiresInHours: Math.round(VERIFY_TTL_MS / (60 * 60 * 1000)),
+        newAddress: params.newAddress ? params.email : null,
+      },
+      { businessId: params.businessId, actorId: params.userId, entityType: "users", entityId: params.userId },
+    );
+    if (delivery.status === "failed") throw new Error(delivery.error ?? "Email delivery failed.");
+  } catch (error) {
+    await revokeAccountToken(row.id);
+    throw error;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -103,13 +110,18 @@ export async function resendVerificationEmailAction(): Promise<AccountFormState>
     return { status: "error", message: `Wait ${waitSeconds}s before requesting another link.` };
   }
 
-  await issueVerification({
-    email: context.user.email,
-    userId: context.user.id,
-    businessId: context.user.businessId,
-    name: context.user.name,
-    newAddress: false,
-  });
+  try {
+    await issueVerification({
+      email: context.user.email,
+      userId: context.user.id,
+      businessId: context.user.businessId,
+      name: context.user.name,
+      newAddress: false,
+    });
+  } catch (error) {
+    console.error("Could not resend the verification email.", error);
+    return { status: "error", message: "The confirmation email could not be sent. Try again in a moment." };
+  }
 
   return { status: "success", message: "Verification link sent." };
 }
@@ -153,13 +165,18 @@ export async function requestEmailChangeAction(
     return { status: "error", message: "A confirmation was already sent to that address. Check your inbox." };
   }
 
-  await issueVerification({
-    email: newEmail,
-    userId: context.user.id,
-    businessId: context.user.businessId,
-    name: context.user.name,
-    newAddress: true,
-  });
+  try {
+    await issueVerification({
+      email: newEmail,
+      userId: context.user.id,
+      businessId: context.user.businessId,
+      name: context.user.name,
+      newAddress: true,
+    });
+  } catch (error) {
+    console.error("Could not send the email-change verification message.", error);
+    return { status: "error", message: "The confirmation email could not be sent. Try again in a moment." };
+  }
 
   await recordAudit({
     entityType: "users",
@@ -217,20 +234,32 @@ export async function confirmVerificationAction(
       return { status: "error", message: "That address was claimed by another account in the meantime." };
     }
 
-    try {
-      await db
-        .update(users)
-        .set({ email: verification.email, updatedAt: new Date() })
-        .where(eq(users.id, user.id));
-    } catch (error) {
-      // The pre-check above narrows the race but cannot close it — the
-      // database's unique index is the real guard.
-      if (isUniqueViolation(error)) {
-        return { status: "error", message: "That address was claimed by another account in the meantime." };
-      }
-      throw error;
-    }
+  }
 
+  try {
+    const consumed = await db.transaction(async (tx) => {
+      if (!(await consumeAccountToken(verification.id, tx))) return false;
+      if (isAddressChange) {
+        await tx
+          .update(users)
+          .set({ email: verification.email, updatedAt: new Date() })
+          .where(eq(users.id, user.id));
+      }
+      return true;
+    });
+    if (!consumed) {
+      return { status: "error", message: "This link is invalid or has expired. Sign in and request a new one." };
+    }
+  } catch (error) {
+    // The pre-check above narrows the race but cannot close it — the
+    // database's unique index is the real guard.
+    if (isUniqueViolation(error)) {
+      return { status: "error", message: "That address was claimed by another account in the meantime." };
+    }
+    throw error;
+  }
+
+  if (isAddressChange) {
     await recordAudit({
       entityType: "users",
       entityId: user.id,
@@ -257,8 +286,6 @@ export async function confirmVerificationAction(
       console.error("Could not send the email-change security notice.", error);
     }
   }
-
-  await consumeAccountToken(verification.id);
 
   return {
     status: "success",

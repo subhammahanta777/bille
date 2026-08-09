@@ -22,7 +22,12 @@ import { createSession } from "@/lib/auth/session";
 import { queueEmail } from "@/lib/email/queue";
 
 import { createOwnerSchema, type AccountFormState } from "./schema";
-import { createAccountToken, isUniqueViolation } from "./store";
+import {
+  createAccountToken,
+  isUniqueViolation,
+  prepareAccountTokenStore,
+  revokeAccountToken,
+} from "./store";
 import { VERIFY_TTL_MS } from "./tokens";
 
 /**
@@ -99,6 +104,10 @@ export async function createOwnerAction(
   const input = parsed.data;
   const hashedPassword = await hashPassword(input.password);
 
+  // Runs the one-time legacy-user backfill before this new user exists, so a
+  // first-ever signup after deployment cannot be grandfathered by accident.
+  await prepareAccountTokenStore();
+
   let created: { id: string; name: string; email: string; businessId: string };
   try {
     created = await db.transaction(async (tx) => {
@@ -149,24 +158,50 @@ export async function createOwnerAction(
     summary: `${created.email} created as the account owner during setup.`,
   });
 
-  // Best-effort: the wizard must not stall on outbound mail. Creation itself
-  // never depends on this succeeding.
+  // The account exists and the session is live either way — the wizard must
+  // not stall on an SMTP round trip, and rolling back a created owner because
+  // a mail server was unreachable would be worse than a missing message.
+  //
+  // But the failure is *reported*, not swallowed. Account-lifecycle mail is
+  // the only route to a confirmed address, and confirmation is now what
+  // `(app)/layout.tsx` requires before the application opens: a silent failure
+  // here (most commonly `SYSTEM_SMTP_*` unset or wrong in production, which
+  // `resolveSystemConfig` throws for) used to leave a new owner signed in,
+  // waiting on a message that was never going to arrive, with nothing on
+  // screen saying so. `/verify-email` reads this state and offers a resend.
+  let verificationSent = true;
+  let verificationTokenId: string | null = null;
   try {
-    const { token } = await createAccountToken({
+    const { token, row } = await createAccountToken({
       kind: "verify_email",
       email: created.email,
       ttlMs: VERIFY_TTL_MS,
       userId: created.id,
     });
-    await queueEmail(
+    verificationTokenId = row.id;
+    const delivery = await queueEmail(
       "verification",
       created.email,
       { name: created.name, verifyUrl: `${env.APP_URL}/verify/${token}`, expiresInHours: 24 },
       { businessId: created.businessId, actorId: created.id, entityType: "users", entityId: created.id },
     );
+    if (delivery.status === "failed") throw new Error(delivery.error ?? "Email delivery failed.");
   } catch (error) {
+    verificationSent = false;
+    if (verificationTokenId) {
+      try {
+        await revokeAccountToken(verificationTokenId);
+      } catch (revokeError) {
+        console.error("Could not revoke the undelivered verification token.", revokeError);
+      }
+    }
     console.error("Could not send the owner's verification email.", error);
   }
 
-  return { status: "success", message: "Account created." };
+  return {
+    status: "success",
+    message: verificationSent
+      ? "Account created. Check your inbox for the confirmation link."
+      : "Account created, but the confirmation email could not be sent. You can request another from the confirmation screen.",
+  };
 }

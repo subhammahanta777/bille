@@ -35,6 +35,7 @@ import {
 import { authenticate, changePassword } from "@/lib/auth/credentials";
 import { deleteSessionsForUser } from "@/lib/auth/store";
 import { record as recordAudit } from "@/lib/audit/log";
+import { markEmailVerified, prepareAccountTokenStore } from "@/lib/accounts/store";
 
 import {
   OVERRIDE_FIELDS,
@@ -124,21 +125,33 @@ export async function inviteMemberAction(
     });
   }
 
-  const [created] = await db
-    .insert(users)
-    .values({
-      businessId: actor.businessId,
-      name: input.name,
-      email: input.email,
-      role: input.role,
-      hashedPassword: await hashPassword(input.password),
-      isActive: true,
-    })
-    .returning({ id: users.id });
+  // Bootstrap outside the transaction: the token table's FK setup acquires a
+  // lock on users, which would otherwise wait on the uncommitted insert below.
+  await prepareAccountTokenStore();
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(users)
+      .values({
+        businessId: actor.businessId,
+        name: input.name,
+        email: input.email,
+        role: input.role,
+        hashedPassword: await hashPassword(input.password),
+        isActive: true,
+      })
+      .returning({ id: users.id });
+    if (!row) return null;
+
+    // This legacy provisioning path hands the credential over out of band, so
+    // it must not strand the new member behind an email flow it never sends.
+    await markEmailVerified(row.id, input.email, tx);
+    return row;
+  });
+  if (!created) return failed("The account could not be created. Try again.");
 
   await recordAudit({
     entityType: "users",
-    entityId: created?.id ?? null,
+    entityId: created.id,
     userId: actor.id,
     action: "created",
     summary: `${input.email} added as ${input.role.replace("_", " ")}.`,

@@ -31,6 +31,7 @@ import {
   findAccountTokenById,
   isUniqueViolation,
   latestAccountTokenIssuedAt,
+  markEmailVerified,
   revokeAccountToken,
   revokeActiveAccountTokens,
 } from "@/lib/accounts/store";
@@ -84,7 +85,7 @@ async function sendInvitationEmail(params: {
   actorId: string;
   businessId: string;
 }): Promise<void> {
-  const { token } = await createAccountToken({
+  const { token, row } = await createAccountToken({
     kind: "invite",
     email: params.email,
     ttlMs: INVITE_TTL_MS,
@@ -94,19 +95,25 @@ async function sendInvitationEmail(params: {
     createdByUserId: params.actorId,
   });
 
-  await queueEmail(
-    "invitation",
-    params.email,
-    {
-      name: params.name,
-      inviterName: params.inviterName,
-      roleLabel: ROLE_LABELS[params.role],
-      acceptUrl: `${env.APP_URL}/invite/${token}`,
-      expiresInHours: Math.round(INVITE_TTL_MS / (60 * 60 * 1000)),
-      message: params.message,
-    },
-    { businessId: params.businessId, actorId: params.actorId, entityType: "users", entityId: null },
-  );
+  try {
+    const delivery = await queueEmail(
+      "invitation",
+      params.email,
+      {
+        name: params.name,
+        inviterName: params.inviterName,
+        roleLabel: ROLE_LABELS[params.role],
+        acceptUrl: `${env.APP_URL}/invite/${token}`,
+        expiresInHours: Math.round(INVITE_TTL_MS / (60 * 60 * 1000)),
+        message: params.message,
+      },
+      { businessId: params.businessId, actorId: params.actorId, entityType: "users", entityId: null },
+    );
+    if (delivery.status === "failed") throw new Error(delivery.error ?? "Email delivery failed.");
+  } catch (error) {
+    await revokeAccountToken(row.id);
+    throw error;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -149,15 +156,20 @@ export async function createInvitationAction(
   // Re-inviting the same address replaces whatever invite is already pending.
   await revokeActiveAccountTokens(input.email, "invite");
 
-  await sendInvitationEmail({
-    email: input.email,
-    name: input.name || null,
-    role: input.role,
-    inviterName: actor.name,
-    message: input.message || null,
-    actorId: actor.id,
-    businessId: actor.businessId,
-  });
+  try {
+    await sendInvitationEmail({
+      email: input.email,
+      name: input.name || null,
+      role: input.role,
+      inviterName: actor.name,
+      message: input.message || null,
+      actorId: actor.id,
+      businessId: actor.businessId,
+    });
+  } catch (error) {
+    console.error("Could not send the invitation email.", error);
+    return { status: "error", message: "The invitation could not be sent. Try again in a moment." };
+  }
 
   await recordAudit({
     entityType: "invitations",
@@ -290,6 +302,12 @@ export async function acceptInvitationAction(
         })
         .returning({ id: users.id, name: users.name, email: users.email });
 
+      if (row) {
+        if (!(await consumeAccountToken(invite.id, tx))) {
+          throw new Error("This invitation link is invalid or has expired.");
+        }
+        await markEmailVerified(row.id, row.email, tx);
+      }
       return row ?? null;
     });
   } catch (error) {
@@ -305,8 +323,6 @@ export async function acceptInvitationAction(
   if (!created) {
     return { status: "error", message: "The account could not be created. Try again." };
   }
-
-  await consumeAccountToken(invite.id);
 
   await createSession(created.id);
 

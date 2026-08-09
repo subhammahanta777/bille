@@ -78,7 +78,9 @@ async function origin(): Promise<{ ipAddress: string | null; userAgent: string |
  */
 export async function record(entry: AuditEntryInput, conn: Db = db): Promise<void> {
   try {
-    const currentUser = await getCurrentUser();
+    // An explicit userId (including null for a worker) is authoritative and
+    // must not touch request-only cookies merely to be ignored afterwards.
+    const currentUser = entry.userId === undefined ? await getCurrentUser() : null;
     const actorId = entry.userId !== undefined ? entry.userId : (currentUser?.id ?? null);
     const businessId = entry.businessId ?? currentUser?.businessId ?? (actorId
       ? await conn.select({ businessId: users.businessId }).from(users).where(eq(users.id, actorId)).limit(1).then((rows) => rows[0]?.businessId)

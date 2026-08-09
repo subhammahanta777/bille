@@ -185,6 +185,7 @@ export async function sendEmail<K extends EmailTemplateName>(
   const useMailbox = shouldUseMailbox(env.NODE_ENV, config);
 
   const auditEntity = () => ({
+    businessId: options.businessId,
     entityType: options.entityType ?? "email",
     entityId: options.entityId ?? null,
     userId: options.actorId !== undefined ? options.actorId : null,

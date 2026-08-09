@@ -95,7 +95,7 @@ export async function evaluateReminders(
         continue;
       }
 
-      await queueEmail(
+      const delivery = await queueEmail(
         "payment_reminder",
         { address: candidate.clientEmail, name: candidate.clientContact ?? candidate.clientName },
         {
@@ -112,6 +112,10 @@ export async function evaluateReminders(
         },
         { businessId, entityType: "documents", entityId: candidate.id },
       );
+      if (delivery.status === "failed") {
+        console.error(`Payment reminder for ${candidate.id} could not be sent: ${delivery.error ?? "unknown error"}`);
+        continue;
+      }
 
       await recordReminderSent({
         businessId,

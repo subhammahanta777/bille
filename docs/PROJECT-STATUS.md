@@ -57,10 +57,9 @@ Confirmed added: `DATABASE_URL`, `REDIS_URL`, `APP_URL`, `NODE_ENV`,
 `SYSTEM_SMTP_PASSWORD`, `SYSTEM_SMTP_SECURE`, `SYSTEM_MAIL_FROM_NAME`,
 `SYSTEM_MAIL_FROM_ADDRESS` — Titan Email SMTP (`smtp.titan.email`, port 465
 implicit TLS). Until these are set, the 4 account-lifecycle email kinds
-(verification, invitation, password reset, security notice) will **throw in
-production** rather than send — this is deliberate (loud failure over silent
-mail loss), but it means signup verification etc. genuinely does not work on
-the live deploy until this is done.
+(verification, invitation, password reset, security notice) cannot be
+delivered in production. User-facing account flows now report a failed send
+and allow a clean retry rather than claiming success.
 
 Neon/Upstash/R2 credentials were rotated at least once this session after
 being pasted in chat — if picking this up in a new window, don't assume
@@ -97,26 +96,32 @@ values discussed earlier in any prior conversation are still current.
 
 ## Recent major work (most recent first)
 
-1. **Production polish batch**: system-email/business-email split wired to
+1. **Email-verification and QA hardening**: new accounts are gated until their
+   address is confirmed, existing users are grandfathered exactly once,
+   invitation/password-reset tokens are atomically single-use, bcrypt no
+   longer truncates long passwords, failed mail/reminders are not recorded as
+   sent, worker audit writes retain tenant context without request cookies,
+   token-store bootstrap cannot deadlock direct member creation, and two
+   Next/Xero route defects found during the production build were fixed.
+2. **Production polish batch**: system-email/business-email split wired to
    Titan Email; real bug fix in the email font stack (raw HTML-attribute
    interpolation, not React — see Lessons); favicon + nav mark from a
    provided cat-outline icon pack; real public landing page at `/`
    (previously bounced every signed-out visitor straight to `/login`); a
    production-readiness copy sweep.
-2. **3 remaining Phase-2 gaps closed**: the recurring-invoice BullMQ worker
+3. **3 remaining Phase-2 gaps closed**: the recurring-invoice BullMQ worker
    now processes every business per tick (was silently only ever doing one,
    via a new `instrumentation.ts` boot hook — this was the actual missing
    piece keeping any background worker from running in production at all);
    minimal Playwright E2E coverage added (there was none); per-document
-   *theme* override exposed in the editor UI (logo override still isn't —
-   see Pending).
-3. **Phase 2 security-first backlog** (9 parallel tasks + adversarial
+   theme and logo overrides exposed in the editor UI.
+4. **Phase 2 security-first backlog** (9 parallel tasks + adversarial
    review): signup rate-limiting (was completely open), verified SVG
    sanitisation with real tests, wrapped raw R2 SDK errors, migrated
    SMTP/Xero/API secrets off disk into Postgres, fixed a real PayPal
    double-crediting race with a DB constraint, invoice attachments built
    from scratch (was entirely missing).
-4. **Multi-tenant conversion**: schema (`businesses` table, `business_id`
+5. **Multi-tenant conversion**: schema (`businesses` table, `business_id`
    everywhere), auth/RBAC, self-serve signup, every feature area re-scoped,
    plus a Codex-authored follow-up repair pass that fixed 3 tenant-unscoped
    unique indexes and several stale single-tenant reads the conversion
@@ -126,20 +131,10 @@ values discussed earlier in any prior conversation are still current.
 
 1. **Add the 7 `SYSTEM_*` Titan Email env vars to Render** — blocks all
    account-lifecycle email in production right now.
-2. **Per-document logo override** — theme override is done, logo isn't.
-   `documentInputSchema`/`saveDocumentAction` don't yet accept a
-   `brandAssetId` from user input (the data model and render resolution
-   already support it correctly).
-3. **Investigate the audit-write failure** noticed during E2E testing:
-   `cookies() called outside a request scope` from a background worker.
-   Non-destructive (the audit logger is designed to swallow and log rather
-   than fail the operation), but may mean background-worker-initiated
-   actions are silently missing from the audit trail now that
-   `instrumentation.ts` actually starts those workers for the first time.
-4. **Verify the recurring-worker fix against the live Render deploy**, not
+2. **Verify the recurring-worker fix against the live Render deploy**, not
    just local dev Postgres — `instrumentation.ts` needs a real deploy to
    prove it boots the workers correctly outside a local `next dev` process.
-5. Minor cleanup flagged but not done: dead code in
+3. Minor cleanup flagged but not done: dead code in
    `src/lib/email/paths.ts`/`src/lib/integrations/xero/paths.ts` post
    credential-store migration; a stale doc comment in `src/lib/api/secrets.ts`.
 
