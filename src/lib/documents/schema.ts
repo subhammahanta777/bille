@@ -93,7 +93,7 @@ const documentBaseSchema = z.object({
 
 const dueDateNotBeforeIssueDate = {
   message: "The due date cannot be before the issue date.",
-  path: ["dueDate"] as const,
+  path: ["dueDate"],
 };
 const dueDateRefinement = (value: { issueDate: string; dueDate?: string }) =>
   !value.dueDate || !value.issueDate || value.dueDate >= value.issueDate;
