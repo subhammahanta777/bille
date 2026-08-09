@@ -25,7 +25,7 @@ describe("dashboard and list aggregates", () => {
     const owner = await createUser({ role: "owner" });
     await signInAs(owner.id);
 
-    const client = await createClient({ currency: "GBP" });
+    const client = await createClient({ currency: "GBP", businessId: owner.businessId });
     clientId = client.id;
 
     const paidInvoice = await createDocument({

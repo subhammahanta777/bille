@@ -36,7 +36,7 @@ describe("partial payments and the unpaid -> paid transition", () => {
     const owner = await createUser({ role: "owner" });
     await signInAs(owner.id);
 
-    const client = await createClient({ currency: "GBP" });
+    const client = await createClient({ currency: "GBP", businessId: owner.businessId });
     const document = await createDocument({
       status: "unpaid",
       clientId: client.id,

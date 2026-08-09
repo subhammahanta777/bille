@@ -32,7 +32,7 @@ import { emptyProductFormValues, idleProductFormState } from "@/lib/products/sch
 import { todayIso } from "@/lib/documents/types";
 import { writeBrandFile } from "@/lib/brand/storage";
 import { db } from "@/db/client";
-import { brandAssets } from "@/db/schema";
+import { brandAssets, themes } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 import { signInAs } from "../support/auth";
@@ -185,5 +185,64 @@ describe("cross-tenant isolation", () => {
       params: Promise.resolve({ assetId: b.brandAsset.id }),
     });
     expect(ownResponse.status).not.toBe(404);
+  });
+});
+
+/**
+ * The regression migration 0002_equal_piledriver fixes (docs/HANDOFF-2026-08-10.md):
+ * `brand_assets_single_default`, `themes_single_account_default` and
+ * `themes_single_document_type_default` were global partial unique indexes —
+ * at most one default logo/theme in the *entire database*, not per business.
+ * The second business to set its own default would hit a unique-violation on
+ * a row it can't even see. This proves the fix directly against the index,
+ * not just the application code sitting on top of it.
+ */
+describe("default logo/theme independence across tenants", () => {
+  it("two businesses can each hold their own default brand asset", async () => {
+    const a = await createBusiness();
+    const b = await createBusiness();
+
+    await expect(
+      createBrandAsset({ businessId: a.id, isDefault: true }),
+    ).resolves.toBeTruthy();
+    await expect(
+      createBrandAsset({ businessId: b.id, isDefault: true }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("two businesses can each hold their own account-default theme", async () => {
+    const a = await createBusiness();
+    const b = await createBusiness();
+
+    await expect(
+      db.insert(themes).values({ businessId: a.id, name: "A theme", scope: "account", isDefault: true }),
+    ).resolves.toBeTruthy();
+    await expect(
+      db.insert(themes).values({ businessId: b.id, name: "B theme", scope: "account", isDefault: true }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("two businesses can each hold their own default theme for the same document type", async () => {
+    const a = await createBusiness();
+    const b = await createBusiness();
+
+    await expect(
+      db.insert(themes).values({
+        businessId: a.id,
+        name: "A invoice theme",
+        scope: "document_type",
+        documentType: "invoice",
+        isDefault: true,
+      }),
+    ).resolves.toBeTruthy();
+    await expect(
+      db.insert(themes).values({
+        businessId: b.id,
+        name: "B invoice theme",
+        scope: "document_type",
+        documentType: "invoice",
+        isDefault: true,
+      }),
+    ).resolves.toBeTruthy();
   });
 });

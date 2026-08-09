@@ -172,14 +172,14 @@ export interface BrandAssetFixture {
   businessId?: string;
   name?: string;
   storagePath?: string;
+  isDefault?: boolean;
 }
 
 /**
- * `isDefault` is always `false` — `brand_assets_single_default` is a
- * *global* partial unique index (one default logo across every tenant, a
- * known cross-tenant schema gap flagged elsewhere), so two businesses each
- * inserting a default logo would collide on that index and this fixture
- * would fail for a reason unrelated to whatever it's backing.
+ * `isDefault` defaults to `false`. `brand_assets_single_default` is scoped
+ * per business (`(business_id, is_default)`, fixed in migration
+ * 0002_equal_piledriver — see docs/HANDOFF-2026-08-10.md), so two different
+ * businesses can each pass `isDefault: true` without colliding.
  */
 export async function createBrandAsset(fixture: BrandAssetFixture = {}) {
   const businessId = fixture.businessId ?? (await createBusiness()).id;
@@ -190,7 +190,7 @@ export async function createBrandAsset(fixture: BrandAssetFixture = {}) {
     originalFilename: "logo.png",
     mimeType: "image/png",
     byteSize: 128,
-    isDefault: false,
+    isDefault: fixture.isDefault ?? false,
   };
   const [row] = await db.insert(brandAssets).values(values).returning();
   if (!row) throw new Error("Fixture insert into brand_assets returned no row.");

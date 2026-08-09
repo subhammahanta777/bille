@@ -32,7 +32,7 @@ describe("the overdue predicate agrees between the list view and the dashboard",
     const owner = await createUser({ role: "owner" });
     await signInAs(owner.id);
 
-    const client = await createClient({ currency: "GBP" });
+    const client = await createClient({ currency: "GBP", businessId: owner.businessId });
     clientId = client.id;
 
     // Past its due date, still carrying the plain "unpaid" status — as it
