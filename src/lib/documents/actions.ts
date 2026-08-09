@@ -37,6 +37,7 @@ import { add, fromMajor, money, subtract, compare, toMajorString, zero } from "@
 
 import { allocateNumber } from "./numbering";
 import {
+  documentDraftInputSchema,
   documentInputSchema,
   paymentInputSchema,
   totalsFor,
@@ -136,7 +137,11 @@ export async function saveDocumentAction(
     return failure("The editor sent something this server could not read.");
   }
 
-  const parsed = documentInputSchema.safeParse(payload);
+  // Issuing needs every line complete; a draft is "changed freely" per the
+  // editor's own copy, so it validates against the looser schema — see
+  // documentDraftInputSchema's doc comment.
+  const schema = intent === "issue" ? documentInputSchema : documentDraftInputSchema;
+  const parsed = schema.safeParse(payload);
   if (!parsed.success) {
     return failure("Check the highlighted fields and try again.", fieldErrorsFrom(parsed.error));
   }

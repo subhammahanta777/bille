@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { toMajorString } from "@/lib/money/money";
 
-import { documentInputSchema, paymentInputSchema, totalsFor } from "./schema";
+import { documentDraftInputSchema, documentInputSchema, paymentInputSchema, totalsFor } from "./schema";
 
 const validDocument = {
   documentType: "invoice",
@@ -19,6 +19,14 @@ describe("documentInputSchema", () => {
   it("accepts a well-formed document", () => {
     const parsed = documentInputSchema.safeParse(validDocument);
     expect(parsed.success).toBe(true);
+  });
+
+  it("refuses a line with no description", () => {
+    const parsed = documentInputSchema.safeParse({
+      ...validDocument,
+      lines: [{ ...validDocument.lines[0], description: "" }],
+    });
+    expect(parsed.success).toBe(false);
   });
 
   it("refuses a due date before the issue date", () => {
@@ -55,6 +63,22 @@ describe("documentInputSchema", () => {
       ...validDocument,
       lines: [{ ...validDocument.lines[0], discountPercent: "120" }],
     });
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe("documentDraftInputSchema", () => {
+  it("accepts an untouched new-document line — a blank description must not block a draft save", () => {
+    const parsed = documentDraftInputSchema.safeParse({
+      ...validDocument,
+      clientId: null,
+      lines: [{ description: "", quantity: "1", unitPrice: "0", taxRatePercent: "0" }],
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("still refuses a document with no lines at all", () => {
+    const parsed = documentDraftInputSchema.safeParse({ ...validDocument, lines: [] });
     expect(parsed.success).toBe(false);
   });
 });

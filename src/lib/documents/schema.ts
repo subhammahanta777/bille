@@ -57,36 +57,57 @@ export const lineInputSchema = z.object({
 
 export type LineInput = z.infer<typeof lineInputSchema>;
 
-export const documentInputSchema = z
-  .object({
-    documentType: z.enum(documentTypeValues),
-    clientId: z.string().uuid("Choose a client.").nullable().optional(),
-    issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid issue date."),
-    deliveryDate: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid delivery date.")
-      .optional()
-      .or(z.literal("")),
-    dueDate: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid due date.")
-      .optional()
-      .or(z.literal("")),
-    currency: z.string().regex(/^[A-Z]{3}$/, "Currency must be a three-letter code."),
-    reference: z.string().trim().max(120).optional().default(""),
-    notes: z.string().trim().max(4000).optional().default(""),
-    footerText: z.string().trim().max(2000).optional().default(""),
-    paymentInstructions: z.string().trim().max(2000).optional().default(""),
-    depositPercent: percentString("Deposit must be between 0 and 100.").optional().or(z.literal("")),
-    themeId: z.string().uuid().optional().or(z.literal("")),
-    lines: z.array(lineInputSchema).min(1, "Add at least one line."),
-  })
-  .refine(
-    (value) => !value.dueDate || !value.issueDate || value.dueDate >= value.issueDate,
-    { message: "The due date cannot be before the issue date.", path: ["dueDate"] },
-  );
+/**
+ * A draft is "changed freely" per the editor's own copy — the description is
+ * the one thing worth typing before the rest exists, so unlike the issued-form
+ * schema below, an empty one must not block a draft save. Quantity/unit price
+ * still validate: `blankLine()` seeds both with values that already pass, so
+ * this never blocks the untouched-form save that motivated it.
+ */
+const draftLineInputSchema = lineInputSchema.extend({
+  description: z.string().trim().max(500, "That description is too long."),
+});
+
+const documentBaseSchema = z.object({
+  documentType: z.enum(documentTypeValues),
+  clientId: z.string().uuid("Choose a client.").nullable().optional(),
+  issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid issue date."),
+  deliveryDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid delivery date.")
+    .optional()
+    .or(z.literal("")),
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid due date.")
+    .optional()
+    .or(z.literal("")),
+  currency: z.string().regex(/^[A-Z]{3}$/, "Currency must be a three-letter code."),
+  reference: z.string().trim().max(120).optional().default(""),
+  notes: z.string().trim().max(4000).optional().default(""),
+  footerText: z.string().trim().max(2000).optional().default(""),
+  paymentInstructions: z.string().trim().max(2000).optional().default(""),
+  depositPercent: percentString("Deposit must be between 0 and 100.").optional().or(z.literal("")),
+  themeId: z.string().uuid().optional().or(z.literal("")),
+});
+
+const dueDateNotBeforeIssueDate = {
+  message: "The due date cannot be before the issue date.",
+  path: ["dueDate"] as const,
+};
+const dueDateRefinement = (value: { issueDate: string; dueDate?: string }) =>
+  !value.dueDate || !value.issueDate || value.dueDate >= value.issueDate;
+
+export const documentInputSchema = documentBaseSchema
+  .extend({ lines: z.array(lineInputSchema).min(1, "Add at least one line.") })
+  .refine(dueDateRefinement, dueDateNotBeforeIssueDate);
 
 export type DocumentInput = z.infer<typeof documentInputSchema>;
+
+/** What `saveDocumentAction` validates a `draft` intent against — see `draftLineInputSchema`. */
+export const documentDraftInputSchema = documentBaseSchema
+  .extend({ lines: z.array(draftLineInputSchema).min(1, "Add at least one line.") })
+  .refine(dueDateRefinement, dueDateNotBeforeIssueDate);
 
 /**
  * Totals for a validated input. One function, called by the editor to draw the
