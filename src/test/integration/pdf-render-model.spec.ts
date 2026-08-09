@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
-import { documents, settings, SETTINGS_ROW_ID } from "@/db/schema";
+import { documents, settings } from "@/db/schema";
 import { buildDocumentRenderModel } from "@/lib/export/pdf";
 
 import { signInAs } from "../support/auth";
@@ -28,14 +28,16 @@ describe("buildDocumentRenderModel (exports/pdf path)", () => {
   let ownerId: string;
   let ownerName: string;
   let clientId: string;
+  let businessId: string;
 
   beforeEach(async () => {
     const owner = await createUser({ role: "owner", name: "Fixture Owner" });
     await signInAs(owner.id);
     ownerId = owner.id;
     ownerName = "Fixture Owner";
+    businessId = owner.businessId;
 
-    const client = await createClient({ currency: "GBP" });
+    const client = await createClient({ businessId, currency: "GBP" });
     clientId = client.id;
   });
 
@@ -71,9 +73,9 @@ describe("buildDocumentRenderModel (exports/pdf path)", () => {
   it("an empty-string paymentInstructions on the document falls back to the account default, not a blank block", async () => {
     await db
       .insert(settings)
-      .values({ id: SETTINGS_ROW_ID, paymentInstructions: "Pay via bank transfer within 14 days." })
+      .values({ businessId, paymentInstructions: "Pay via bank transfer within 14 days." })
       .onConflictDoUpdate({
-        target: settings.id,
+        target: settings.businessId,
         set: { paymentInstructions: "Pay via bank transfer within 14 days." },
       });
 
@@ -94,8 +96,8 @@ describe("buildDocumentRenderModel (exports/pdf path)", () => {
   it("a non-empty document paymentInstructions still wins over the account default", async () => {
     await db
       .insert(settings)
-      .values({ id: SETTINGS_ROW_ID, paymentInstructions: "Account default." })
-      .onConflictDoUpdate({ target: settings.id, set: { paymentInstructions: "Account default." } });
+      .values({ businessId, paymentInstructions: "Account default." })
+      .onConflictDoUpdate({ target: settings.businessId, set: { paymentInstructions: "Account default." } });
 
     const document = await createDocument({
       status: "unpaid",

@@ -19,8 +19,9 @@ import { xeroRedirectUri } from "@/lib/integrations/xero/oauth";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
@@ -41,7 +42,7 @@ export async function POST(request: Request): Promise<Response> {
     return badRequest("Both clientId and clientSecret are required.");
   }
 
-  const { encrypted } = await writeXeroCredentials({ clientId, clientSecret });
+  const { encrypted } = await writeXeroCredentials(user.businessId, { clientId, clientSecret });
 
   return NextResponse.json({
     ok: true,
@@ -55,15 +56,16 @@ export async function POST(request: Request): Promise<Response> {
 
 /** Clears the stored credentials and any live connection, since a token set is useless without them. */
 export async function DELETE(): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
   }
 
-  await clearXeroCredentials();
-  await clearXeroTokenSet();
+  await clearXeroCredentials(user.businessId);
+  await clearXeroTokenSet(user.businessId);
 
   return new Response(null, { status: 204 });
 }

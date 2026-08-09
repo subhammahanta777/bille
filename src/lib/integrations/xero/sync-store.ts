@@ -42,41 +42,49 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function readStore(): Promise<StoreFile> {
-  const stored = await readJsonFile<StoreFile>(xeroSyncStatePath());
+async function readStore(businessId: string): Promise<StoreFile> {
+  const stored = await readJsonFile<StoreFile>(xeroSyncStatePath(businessId));
   return stored ?? { documents: {}, contacts: {} };
 }
 
-export async function getSyncRecord(documentId: string): Promise<XeroDocumentSyncRecord | null> {
-  const store = await readStore();
+export async function getSyncRecord(
+  businessId: string,
+  documentId: string,
+): Promise<XeroDocumentSyncRecord | null> {
+  const store = await readStore(businessId);
   return store.documents[documentId] ?? null;
 }
 
-export async function listSyncRecords(): Promise<Record<string, XeroDocumentSyncRecord>> {
-  const store = await readStore();
+export async function listSyncRecords(businessId: string): Promise<Record<string, XeroDocumentSyncRecord>> {
+  const store = await readStore(businessId);
   return store.documents;
 }
 
 export async function setSyncRecord(
+  businessId: string,
   documentId: string,
   record: XeroDocumentSyncRecord,
 ): Promise<void> {
   await enqueue(async () => {
-    const store = await readStore();
+    const store = await readStore(businessId);
     store.documents[documentId] = record;
-    await writeJsonFile(xeroSyncStatePath(), store);
+    await writeJsonFile(xeroSyncStatePath(businessId), store);
   });
 }
 
-export async function getContactMapping(clientId: string): Promise<string | null> {
-  const store = await readStore();
+export async function getContactMapping(businessId: string, clientId: string): Promise<string | null> {
+  const store = await readStore(businessId);
   return store.contacts[clientId] ?? null;
 }
 
-export async function setContactMapping(clientId: string, xeroContactId: string): Promise<void> {
+export async function setContactMapping(
+  businessId: string,
+  clientId: string,
+  xeroContactId: string,
+): Promise<void> {
   await enqueue(async () => {
-    const store = await readStore();
+    const store = await readStore(businessId);
     store.contacts[clientId] = xeroContactId;
-    await writeJsonFile(xeroSyncStatePath(), store);
+    await writeJsonFile(xeroSyncStatePath(businessId), store);
   });
 }

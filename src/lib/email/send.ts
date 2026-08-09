@@ -57,9 +57,12 @@ function bareAddress(recipient: EmailRecipient): string {
   return typeof recipient === "string" ? recipient : recipient.address;
 }
 
-/** Reads env, the credential file and the settings row into one `EmailConfig`. */
-export async function resolveConfig(): Promise<EmailConfig> {
-  const [stored, settingsRow] = await Promise.all([readStoredSmtpConfig(), readSettingsRow()]);
+/** Reads env, `businessId`'s credential file and settings row into one `EmailConfig`. */
+export async function resolveConfig(businessId: string): Promise<EmailConfig> {
+  const [stored, settingsRow] = await Promise.all([
+    readStoredSmtpConfig(businessId),
+    readSettingsRow(businessId),
+  ]);
 
   return resolveEmailConfig({
     stored,
@@ -88,7 +91,7 @@ export async function sendEmail<K extends EmailTemplateName>(
   template: K,
   to: EmailRecipient | readonly EmailRecipient[],
   data: EmailTemplateData[K],
-  options: SendEmailOptions = {},
+  options: SendEmailOptions,
 ): Promise<SendResult> {
   const toList = Array.isArray(to) ? (to as readonly EmailRecipient[]) : [to as EmailRecipient];
   if (toList.length === 0) {
@@ -99,7 +102,10 @@ export async function sendEmail<K extends EmailTemplateName>(
     throw new EmailTemplateError(`"${bareAddress(invalidRecipient)}" is not a valid email address.`);
   }
 
-  const [config, settingsRow] = await Promise.all([resolveConfig(), readSettingsRow()]);
+  const [config, settingsRow] = await Promise.all([
+    resolveConfig(options.businessId),
+    readSettingsRow(options.businessId),
+  ]);
   const brand = resolveBrand(settingsRow);
   const renderedTemplate = renderTemplate(template, brand, data);
   const rendered = options.subjectOverride

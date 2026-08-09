@@ -21,7 +21,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db/client";
-import { attachments, expenses } from "@/db/schema";
+import { attachments, clients, expenses } from "@/db/schema";
 import { isAuthorizationError, type AuthUser } from "@/lib/auth";
 
 import { requireExpenseManagement } from "./access";
@@ -103,6 +103,20 @@ export async function saveExpenseAction(
 
   const input = parsed.data;
 
+  // A clientId from the form could name another business' client; the FK
+  // check on insert only proves the row exists somewhere, not that it's ours.
+  if (input.clientId) {
+    const [owned] = await db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(and(eq(clients.id, input.clientId), eq(clients.businessId, user.businessId)));
+    if (!owned) {
+      return failure("That client no longer exists. Choose another.", values, {
+        clientId: "Choose a client that still exists.",
+      });
+    }
+  }
+
   let amounts;
   try {
     amounts = resolveExpenseAmounts({
@@ -151,7 +165,7 @@ export async function saveExpenseAction(
       if (id === "") {
         const [created] = await tx
           .insert(expenses)
-          .values({ ...row, createdByUserId: user.id })
+          .values({ ...row, businessId: user.businessId, createdByUserId: user.id })
           .returning({ id: expenses.id });
         if (!created) throw new Error("The expense row was not created.");
         expenseId = created.id;
@@ -159,7 +173,7 @@ export async function saveExpenseAction(
         const [updated] = await tx
           .update(expenses)
           .set({ ...row, updatedAt: new Date() })
-          .where(eq(expenses.id, id))
+          .where(and(eq(expenses.id, id), eq(expenses.businessId, user.businessId)))
           .returning({ id: expenses.id });
         if (!updated) throw new ExpenseNotFound();
         expenseId = updated.id;
@@ -168,6 +182,7 @@ export async function saveExpenseAction(
       if (receipt) {
         await tx.insert(attachments).values({
           id: receipt.attachmentId,
+          businessId: user.businessId,
           expenseId,
           kind: "receipt",
           storagePath: receipt.storagePath,
@@ -225,8 +240,9 @@ export async function deleteExpenseAction(
   _previousState: ExpenseActionState,
   formData: FormData,
 ): Promise<ExpenseActionState> {
+  let user: AuthUser;
   try {
-    await requireExpenseManagement();
+    user = await requireExpenseManagement();
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -241,6 +257,11 @@ export async function deleteExpenseAction(
 
   try {
     storagePaths = await db.transaction(async (tx) => {
+      // Read before delete — the rows go with the expense via `on delete
+      // cascade`, so reading them after would find nothing. Scoping the
+      // delete (not this select) to the caller's business is what makes a
+      // cross-tenant id a no-op: if `deleted` comes back empty, this array is
+      // thrown away below and never reaches the filesystem cleanup.
       const files = await tx
         .select({ storagePath: attachments.storagePath })
         .from(attachments)
@@ -248,7 +269,7 @@ export async function deleteExpenseAction(
 
       const [deleted] = await tx
         .delete(expenses)
-        .where(eq(expenses.id, id))
+        .where(and(eq(expenses.id, id), eq(expenses.businessId, user.businessId)))
         .returning({ id: expenses.id });
 
       if (!deleted) throw new ExpenseNotFound();
@@ -271,8 +292,9 @@ export async function deleteReceiptAction(
   _previousState: ExpenseActionState,
   formData: FormData,
 ): Promise<ExpenseActionState> {
+  let user: AuthUser;
   try {
-    await requireExpenseManagement();
+    user = await requireExpenseManagement();
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -288,7 +310,13 @@ export async function deleteReceiptAction(
       .delete(attachments)
       // `isNotNull(expenseId)` scopes the delete to expense receipts, so this
       // action can never be used to detach a document's image.
-      .where(and(eq(attachments.id, attachmentId), isNotNull(attachments.expenseId)))
+      .where(
+        and(
+          eq(attachments.id, attachmentId),
+          isNotNull(attachments.expenseId),
+          eq(attachments.businessId, user.businessId),
+        ),
+      )
       .returning({ storagePath: attachments.storagePath });
 
     if (!removed) {

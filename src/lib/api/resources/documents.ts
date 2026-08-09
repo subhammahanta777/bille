@@ -28,7 +28,6 @@ import {
   documentLineItems,
   documents,
   settings,
-  SETTINGS_ROW_ID,
   themes,
   type Document,
   type DocumentLineItem,
@@ -86,14 +85,15 @@ function summarise(row: Document): DocumentSummaryJson {
 }
 
 export async function listDocumentsApi(
+  businessId: string,
   options: ListDocumentsOptions,
 ): Promise<Page<DocumentSummaryJson>> {
-  const conditions: SQL[] = [];
+  const conditions: SQL[] = [eq(documents.businessId, businessId)];
   if (options.documentType) conditions.push(eq(documents.documentType, options.documentType));
   if (options.status) conditions.push(eq(documents.status, options.status));
   if (options.clientId) conditions.push(eq(documents.clientId, options.clientId));
 
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = and(...conditions);
 
   const [rows, [totalRow]] = await Promise.all([
     db
@@ -168,7 +168,10 @@ function lineJson(line: DocumentLineItem): DocumentLineJson {
   };
 }
 
-export async function getDocumentApi(id: string): Promise<DocumentDetailJson | null> {
+export async function getDocumentApi(
+  id: string,
+  businessId: string,
+): Promise<DocumentDetailJson | null> {
   if (!isUuid(id)) return null;
 
   const [row] = await db
@@ -181,7 +184,7 @@ export async function getDocumentApi(id: string): Promise<DocumentDetailJson | n
     })
     .from(documents)
     .leftJoin(clients, eq(clients.id, documents.clientId))
-    .where(eq(documents.id, id))
+    .where(and(eq(documents.id, id), eq(documents.businessId, businessId)))
     .limit(1);
 
   if (!row) return null;
@@ -224,9 +227,13 @@ export async function getDocumentApi(id: string): Promise<DocumentDetailJson | n
 }
 
 /** Raw row, for callers (the Xero sync) that want the `Document` shape, not the JSON one. */
-export async function getDocumentRow(id: string): Promise<Document | null> {
+export async function getDocumentRow(id: string, businessId: string): Promise<Document | null> {
   if (!isUuid(id)) return null;
-  const [row] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+  const [row] = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.id, id), eq(documents.businessId, businessId)))
+    .limit(1);
   return row ?? null;
 }
 
@@ -268,18 +275,24 @@ function issuedStatus(type: DocumentType, dueDate: string | null): DocumentStatu
   return "unpaid";
 }
 
-async function defaultThemeId(): Promise<string | null> {
+async function defaultThemeId(businessId: string): Promise<string | null> {
   const [row] = await db
     .select({ id: settings.defaultThemeId })
     .from(settings)
-    .where(eq(settings.id, SETTINGS_ROW_ID))
+    .where(eq(settings.businessId, businessId))
     .limit(1);
   if (row?.id) return row.id;
 
   const [fallback] = await db
     .select({ id: themes.id })
     .from(themes)
-    .where(and(eq(themes.isDefault, true), eq(themes.scope, "account")))
+    .where(
+      and(
+        eq(themes.businessId, businessId),
+        eq(themes.isDefault, true),
+        eq(themes.scope, "account"),
+      ),
+    )
     .limit(1);
   return fallback?.id ?? null;
 }
@@ -293,9 +306,24 @@ export class DocumentCreateError extends Error {}
 export async function createDocumentApi(
   input: DocumentInput,
   options: { issue: boolean; actorUserId: string | null },
+  businessId: string,
 ): Promise<DocumentDetailJson> {
   if (options.issue && !input.clientId) {
     throw new DocumentCreateError("Choose a client before issuing this document.");
+  }
+
+  // A client id from another business must not be linkable into this
+  // business's document — `getDocumentApi` joins on `clients` with no
+  // business filter of its own, so an unchecked cross-tenant id here would
+  // leak that other business's client name/contact/email through the
+  // document response.
+  if (input.clientId) {
+    const [ownedClient] = await db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(and(eq(clients.id, input.clientId), eq(clients.businessId, businessId)))
+      .limit(1);
+    if (!ownedClient) throw new DocumentCreateError("That client could not be found.");
   }
 
   const totals = totalsFor(input);
@@ -305,13 +333,14 @@ export async function createDocumentApi(
     taxAmount: row.tax.amount,
   }));
 
-  const themeId = input.themeId || (await defaultThemeId());
+  const themeId = input.themeId || (await defaultThemeId(businessId));
   const dueDate = input.dueDate || null;
 
   const documentId = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(documents)
       .values({
+        businessId,
         documentType: input.documentType,
         clientId: input.clientId ?? null,
         status: "draft",
@@ -361,7 +390,7 @@ export async function createDocumentApi(
     );
 
     if (options.issue) {
-      const allocated = await allocateNumber(input.documentType, tx);
+      const allocated = await allocateNumber(input.documentType, businessId, tx);
       await tx
         .update(documents)
         .set({
@@ -388,7 +417,7 @@ export async function createDocumentApi(
     userId: options.actorUserId,
   });
 
-  const detail = await getDocumentApi(documentId);
+  const detail = await getDocumentApi(documentId, businessId);
   if (!detail) throw new DocumentCreateError("The document could not be reloaded after creation.");
   return detail;
 }
@@ -403,11 +432,18 @@ export class DocumentIssueError extends Error {}
 export async function issueDocumentApi(
   documentId: string,
   actor: { userId: string | null },
+  businessId: string,
 ): Promise<DocumentDetailJson> {
   if (!isUuid(documentId)) throw new DocumentIssueError("Unknown document.");
 
   const number = await db.transaction(async (tx) => {
-    const [document] = await tx.select().from(documents).where(eq(documents.id, documentId)).limit(1);
+    const [document] = await tx
+      .select()
+      .from(documents)
+      .where(and(eq(documents.id, documentId), eq(documents.businessId, businessId)))
+      .limit(1);
+    // Same message for "doesn't exist" and "belongs to another business" —
+    // a wrong-tenant id must not be distinguishable from a nonexistent one.
     if (!document) throw new DocumentIssueError("Unknown document.");
     if (document.status !== "draft") return document.number;
     if (!document.clientId) {
@@ -416,7 +452,7 @@ export async function issueDocumentApi(
 
     const allocated = document.number
       ? { number: document.number, sequenceValue: document.sequenceValue, periodKey: document.sequencePeriodKey }
-      : await allocateNumber(document.documentType, tx);
+      : await allocateNumber(document.documentType, businessId, tx);
 
     await tx
       .update(documents)
@@ -441,7 +477,7 @@ export async function issueDocumentApi(
     userId: actor.userId,
   });
 
-  const detail = await getDocumentApi(documentId);
+  const detail = await getDocumentApi(documentId, businessId);
   if (!detail) throw new DocumentIssueError("The document could not be reloaded after issuing.");
   return detail;
 }

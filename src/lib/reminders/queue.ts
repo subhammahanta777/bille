@@ -27,6 +27,8 @@ import "server-only";
  */
 
 import { env } from "@/env";
+import { db } from "@/db/client";
+import { businesses } from "@/db/schema";
 
 import { evaluateReminders } from "./evaluate";
 
@@ -94,7 +96,11 @@ export async function scheduleReminderEvaluation(): Promise<boolean> {
 export async function startReminderScheduler(): Promise<BullmqWorkerLike | null> {
   try {
     const bullmq = await import("bullmq");
-    const worker = new bullmq.Worker(REMINDER_QUEUE_NAME, () => evaluateReminders(), {
+    const worker = new bullmq.Worker(REMINDER_QUEUE_NAME, async () => {
+      for (const { id } of await db.select({ id: businesses.id }).from(businesses)) {
+        await evaluateReminders(id);
+      }
+    }, {
       connection: { url: env.REDIS_URL, maxRetriesPerRequest: null },
     }) as unknown as BullmqWorkerLike;
 

@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import { db } from "@/db/client";
 import { clients } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { isAuthorizationError, requirePermission } from "@/lib/auth";
 
 import {
@@ -75,8 +75,9 @@ export async function createClientAction(
 ): Promise<ClientFormState> {
   const values = clientFormValuesFromFormData(formData);
 
+  let user;
   try {
-    await requirePermission("manage_clients");
+    user = await requirePermission("manage_clients");
   } catch (error) {
     return { status: "error", message: authorizationMessage(error), values };
   }
@@ -93,7 +94,7 @@ export async function createClientAction(
 
   const [created] = await db
     .insert(clients)
-    .values(clientColumnValues(parsed.data))
+    .values({ ...clientColumnValues(parsed.data), businessId: user.businessId })
     .returning({ id: clients.id });
 
   if (!created) {
@@ -111,8 +112,9 @@ export async function updateClientAction(
 ): Promise<ClientFormState> {
   const values = clientFormValuesFromFormData(formData);
 
+  let user;
   try {
-    await requirePermission("manage_clients");
+    user = await requirePermission("manage_clients");
   } catch (error) {
     return { status: "error", message: authorizationMessage(error), values };
   }
@@ -135,7 +137,7 @@ export async function updateClientAction(
   const [updated] = await db
     .update(clients)
     .set({ ...clientColumnValues(parsed.data), updatedAt: new Date() })
-    .where(eq(clients.id, id.data))
+    .where(and(eq(clients.id, id.data), eq(clients.businessId, user.businessId)))
     .returning({ id: clients.id });
 
   if (!updated) {
@@ -150,8 +152,9 @@ export async function updateClientAction(
 /* -------------------------------------------------------------------------- */
 
 async function setArchived(clientId: string, isArchived: boolean): Promise<ActionResult> {
+  let user;
   try {
-    await requirePermission("manage_clients");
+    user = await requirePermission("manage_clients");
   } catch (error) {
     return { ok: false, message: authorizationMessage(error) };
   }
@@ -162,7 +165,7 @@ async function setArchived(clientId: string, isArchived: boolean): Promise<Actio
   const [updated] = await db
     .update(clients)
     .set({ isArchived, updatedAt: new Date() })
-    .where(eq(clients.id, id.data))
+    .where(and(eq(clients.id, id.data), eq(clients.businessId, user.businessId)))
     .returning({ id: clients.id });
 
   if (!updated) return { ok: false, message: "That client could not be found." };
@@ -192,8 +195,9 @@ export async function restoreClientAction(clientId: string): Promise<ActionResul
  * explanation and a suggestion to archive instead.
  */
 export async function deleteClientAction(clientId: string): Promise<ActionResult> {
+  let user;
   try {
-    await requirePermission("manage_clients");
+    user = await requirePermission("manage_clients");
   } catch (error) {
     return { ok: false, message: authorizationMessage(error) };
   }
@@ -201,6 +205,8 @@ export async function deleteClientAction(clientId: string): Promise<ActionResult
   const id = clientIdSchema.safeParse(clientId);
   if (!id.success) return { ok: false, message: "That client could not be found." };
 
+  // `getClientById` / `getClientReferences` already scope by the caller's
+  // business, so a cross-tenant id reads as "not found" here too.
   const client = await getClientById(id.data);
   if (!client) return { ok: false, message: "That client could not be found." };
 
@@ -209,7 +215,9 @@ export async function deleteClientAction(clientId: string): Promise<ActionResult
     return { ok: false, message: describeReferences(references) };
   }
 
-  await db.delete(clients).where(eq(clients.id, id.data));
+  await db
+    .delete(clients)
+    .where(and(eq(clients.id, id.data), eq(clients.businessId, user.businessId)));
   refresh();
   return { ok: true, message: `${client.companyName} was deleted.` };
 }
@@ -320,8 +328,9 @@ export type ImportActionResult =
  * "all" or "none".
  */
 export async function importClientsAction(input: ImportInput): Promise<ImportActionResult> {
+  let user;
   try {
-    await requirePermission("manage_clients");
+    user = await requirePermission("manage_clients");
   } catch (error) {
     return { ok: false, message: authorizationMessage(error) };
   }
@@ -400,7 +409,7 @@ export async function importClientsAction(input: ImportInput): Promise<ImportAct
     }
 
     try {
-      await db.insert(clients).values(clientColumnValues(row.data));
+      await db.insert(clients).values({ ...clientColumnValues(row.data), businessId: user.businessId });
       imported += 1;
       results.push({
         index: row.index,

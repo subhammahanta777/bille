@@ -21,7 +21,7 @@
  */
 
 import { redirect } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { documentLineItems, documents, type StoredTaxBreakdownRow } from "@/db/schema";
@@ -51,7 +51,7 @@ export async function createCreditNoteAction(sourceInvoiceId: string): Promise<v
     const [source] = await tx
       .select()
       .from(documents)
-      .where(eq(documents.id, sourceInvoiceId))
+      .where(and(eq(documents.id, sourceInvoiceId), eq(documents.businessId, user.businessId)))
       .limit(1);
 
     if (!source) throw new SourceInvoiceNotCreditable("That invoice could not be found.");
@@ -85,6 +85,7 @@ export async function createCreditNoteAction(sourceInvoiceId: string): Promise<v
     const [inserted] = await tx
       .insert(documents)
       .values({
+        businessId: user.businessId,
         documentType: "credit_note",
         clientId: source.clientId,
         status: "draft",

@@ -15,7 +15,7 @@ import "server-only";
  * `./actions.ts`.
  */
 
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import {
@@ -23,7 +23,6 @@ import {
   documents,
   numberingSequences,
   settings,
-  SETTINGS_ROW_ID,
   themes,
   type NumberingScheme,
   type ReminderRule,
@@ -52,12 +51,12 @@ const FALLBACK = {
 
 /** The settings row, or a fully-populated stand-in when none has been saved. */
 export async function getSettings(): Promise<Settings | null> {
-  await requireUser();
+  const user = await requireUser();
 
   const [row] = await db
     .select()
     .from(settings)
-    .where(eq(settings.id, SETTINGS_ROW_ID))
+    .where(eq(settings.businessId, user.businessId))
     .limit(1);
 
   return row ?? null;
@@ -135,7 +134,7 @@ export interface NumberingTypeState {
 export async function getNumberingState(
   on: Date = new Date(),
 ): Promise<NumberingTypeState[]> {
-  await requireUser();
+  const user = await requireUser();
 
   const schemes = await getNumberingSchemes();
 
@@ -146,7 +145,8 @@ export async function getNumberingState(
         periodKey: numberingSequences.periodKey,
         lastValue: numberingSequences.lastValue,
       })
-      .from(numberingSequences),
+      .from(numberingSequences)
+      .where(eq(numberingSequences.businessId, user.businessId)),
     db
       .select({
         documentType: documents.documentType,
@@ -155,6 +155,7 @@ export async function getNumberingState(
         count: sql<number>`count(*)`,
       })
       .from(documents)
+      .where(eq(documents.businessId, user.businessId))
       .groupBy(documents.documentType, documents.sequencePeriodKey),
   ]);
 
@@ -232,7 +233,7 @@ export interface ThemeSummary {
 
 /** Every theme, account default first (§5.1.2). */
 export async function listThemes(): Promise<ThemeSummary[]> {
-  await requireUser();
+  const user = await requireUser();
 
   const rows = await db
     .select({
@@ -249,6 +250,7 @@ export async function listThemes(): Promise<ThemeSummary[]> {
     })
     .from(themes)
     .leftJoin(brandAssets, eq(brandAssets.id, themes.brandAssetId))
+    .where(eq(themes.businessId, user.businessId))
     .orderBy(asc(themes.name));
 
   return rows;
@@ -256,9 +258,13 @@ export async function listThemes(): Promise<ThemeSummary[]> {
 
 /** One theme in full, for the branding editor. */
 export async function getTheme(id: string) {
-  await requireUser();
+  const user = await requireUser();
 
-  const [row] = await db.select().from(themes).where(eq(themes.id, id)).limit(1);
+  const [row] = await db
+    .select()
+    .from(themes)
+    .where(and(eq(themes.id, id), eq(themes.businessId, user.businessId)))
+    .limit(1);
   return row ?? null;
 }
 
@@ -274,7 +280,7 @@ export interface BrandAssetSummary {
 
 /** Uploaded logos (§5.1.1). */
 export async function listBrandAssets(): Promise<BrandAssetSummary[]> {
-  await requireUser();
+  const user = await requireUser();
 
   return db
     .select({
@@ -287,5 +293,6 @@ export async function listBrandAssets(): Promise<BrandAssetSummary[]> {
       isDefault: brandAssets.isDefault,
     })
     .from(brandAssets)
+    .where(eq(brandAssets.businessId, user.businessId))
     .orderBy(asc(brandAssets.name));
 }

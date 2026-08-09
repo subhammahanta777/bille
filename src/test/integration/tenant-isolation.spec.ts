@@ -1,0 +1,189 @@
+/**
+ * Cross-tenant isolation: business B, in every way it can reach the system —
+ * direct query, Server Action, and the v1 API — must never see or touch
+ * business A's rows. Every cross-tenant read returns `null` / an empty list
+ * (the app's 404-shaped "not found", never a 403 that would confirm the row
+ * exists) and every cross-tenant write is refused before anything changes.
+ *
+ * One business per resource type is not enough — a leak in a join (e.g. a
+ * report that filters `documents` by business but joins `clients` with no
+ * matching filter) only shows up when the *other* business also has rows in
+ * the joined table. Business A and B here both get a full set: client,
+ * product, invoice, payment, expense, brand asset.
+ */
+import { describe, expect, it } from "vitest";
+
+import { getClientApi, listClientsApi } from "@/lib/api/resources/clients";
+import { getDocumentApi, listDocumentsApi } from "@/lib/api/resources/documents";
+import { listPaymentsApi } from "@/lib/api/resources/payments";
+import { getProductApi, listProductsApi } from "@/lib/api/resources/products";
+import { GET as getBrandAsset } from "@/app/api/brand/[assetId]/route";
+import { archiveClientAction, updateClientAction } from "@/lib/clients/actions";
+import { emptyClientFormState } from "@/lib/clients/schema";
+import { getClientById, listClients } from "@/lib/clients/queries";
+import { getDocumentDetail, getDocumentForEditing, listDocuments } from "@/lib/documents/queries";
+import { recordPaymentAction } from "@/lib/documents/actions";
+import { emptyPaymentFormState } from "@/lib/documents/schema";
+import { parseExpenseFilters } from "@/lib/expenses/filters";
+import { getExpenseById, listExpenses } from "@/lib/expenses/queries";
+import { getProductById, listProducts } from "@/lib/products/queries";
+import { saveProductAction } from "@/lib/products/actions";
+import { emptyProductFormValues, idleProductFormState } from "@/lib/products/schema";
+import { todayIso } from "@/lib/documents/types";
+import { writeBrandFile } from "@/lib/brand/storage";
+import { db } from "@/db/client";
+import { brandAssets } from "@/db/schema";
+import { eq } from "drizzle-orm";
+
+import { signInAs } from "../support/auth";
+import {
+  createBrandAsset,
+  createBusiness,
+  createClient,
+  createDocument,
+  createExpense,
+  createPayment,
+  createProduct,
+  createUser,
+} from "../support/fixtures";
+
+/** One fully-populated tenant: owner, client, product, invoice, payment, expense, logo. */
+async function seedTenant() {
+  const business = await createBusiness();
+  const owner = await createUser({ role: "owner", businessId: business.id });
+  const client = await createClient({ businessId: business.id });
+  const product = await createProduct({ businessId: business.id });
+  const document = await createDocument({
+    businessId: business.id,
+    clientId: client.id,
+    totalMinor: 10_000,
+    issueDate: todayIso(),
+    dueDate: "2099-01-01",
+  });
+  const payment = await createPayment({
+    businessId: business.id,
+    documentId: document.id,
+    amountMinor: 5_000,
+  });
+  const expense = await createExpense({ businessId: business.id });
+
+  // Write real bytes to disk so the brand-asset route's "not found" branch
+  // (missing file) can never be confused with its "not your tenant" branch.
+  const storagePath = await writeBrandFile(new Uint8Array([137, 80, 78, 71]), "png", business.id);
+  const [brandAsset] = await db
+    .update(brandAssets)
+    .set({ storagePath })
+    .where(eq(brandAssets.id, (await createBrandAsset({ businessId: business.id })).id))
+    .returning();
+  if (!brandAsset) throw new Error("brand asset fixture update returned no row");
+
+  return { business, owner, client, product, document, payment, expense, brandAsset };
+}
+
+describe("cross-tenant isolation", () => {
+  it("business B cannot reach any of business A's resources through queries, actions, or the v1 API", async () => {
+    const a = await seedTenant();
+    const b = await seedTenant();
+
+    // ---- signed in as B's owner throughout -----------------------------
+    await signInAs(b.owner.id);
+
+    /* ---------------------------- Clients ---------------------------- */
+
+    expect(await getClientById(a.client.id)).toBeNull();
+    const clientList = await listClients({});
+    expect(clientList.rows.some((row) => row.id === a.client.id)).toBe(false);
+    expect(clientList.rows.some((row) => row.id === b.client.id)).toBe(true);
+
+    // v1 API — B's token context against A's client id.
+    expect(await getClientApi(a.client.id, b.business.id)).toBeNull();
+    const clientPage = await listClientsApi(b.business.id, { limit: 50, offset: 0 });
+    expect(clientPage.data.some((row) => row.id === a.client.id)).toBe(false);
+
+    // Server Action write path.
+    const updateForm = new FormData();
+    updateForm.set("companyName", "Hijacked");
+    updateForm.set("currency", "GBP");
+    const updateResult = await updateClientAction(a.client.id, emptyClientFormState, updateForm);
+    expect(updateResult.status).toBe("error");
+    const archiveResult = await archiveClientAction(a.client.id);
+    expect(archiveResult.ok).toBe(false);
+    // A's row is untouched.
+    await signInAs(a.owner.id);
+    expect((await getClientById(a.client.id))?.companyName).toBe(a.client.companyName);
+    await signInAs(b.owner.id);
+
+    /* ---------------------------- Products ---------------------------- */
+
+    expect(await getProductById(a.product.id)).toBeNull();
+    const productList = await listProducts({});
+    expect(productList.rows.some((row) => row.id === a.product.id)).toBe(false);
+
+    expect(await getProductApi(a.product.id, b.business.id)).toBeNull();
+    const productPage = await listProductsApi(b.business.id, { limit: 50, offset: 0 });
+    expect(productPage.data.some((row) => row.id === a.product.id)).toBe(false);
+
+    const productForm = new FormData();
+    productForm.set("id", a.product.id);
+    productForm.set("name", "Hijacked Product");
+    productForm.set("defaultUnit", "item");
+    productForm.set("defaultUnitPrice", "10.00");
+    productForm.set("currency", "GBP");
+    productForm.set("defaultTaxRatePercent", "20");
+    productForm.set("isActive", "on");
+    const productResult = await saveProductAction(
+      idleProductFormState(emptyProductFormValues()),
+      productForm,
+    );
+    expect(productResult.status).toBe("error");
+
+    /* --------------------------- Documents ----------------------------- */
+
+    expect(await getDocumentDetail(a.document.id)).toBeNull();
+    expect(await getDocumentForEditing(a.document.id)).toBeNull();
+    const documentList = await listDocuments({});
+    expect(documentList.rows.some((row) => row.id === a.document.id)).toBe(false);
+
+    expect(await getDocumentApi(a.document.id, b.business.id)).toBeNull();
+    const documentPage = await listDocumentsApi(b.business.id, { limit: 50, offset: 0 });
+    expect(documentPage.data.some((row) => row.id === a.document.id)).toBe(false);
+
+    // recordPaymentAction against A's document, while signed in as B.
+    const paymentForm = new FormData();
+    paymentForm.set("documentId", a.document.id);
+    paymentForm.set("amount", "10.00");
+    paymentForm.set("paidAt", todayIso());
+    paymentForm.set("method", "bank_transfer");
+    const paymentResult = await recordPaymentAction(emptyPaymentFormState, paymentForm);
+    expect(paymentResult.status).toBe("error");
+
+    /* ---------------------------- Payments ------------------------------ */
+
+    // Listing A's document's payments through B's token context.
+    const paymentsForADoc = await listPaymentsApi(a.document.id, b.business.id);
+    expect(paymentsForADoc).toEqual([]);
+
+    /* ---------------------------- Expenses ------------------------------ */
+
+    expect(await getExpenseById(a.expense.id)).toBeNull();
+    const expenseList = await listExpenses(parseExpenseFilters({ period: "all" }));
+    expect(expenseList.rows.some((row) => row.id === a.expense.id)).toBe(false);
+
+    /* ------------------------- Brand asset route ------------------------ */
+    // Flagged by the branding agent as highest risk: the direct-fetch-by-id
+    // route for an uploaded logo.
+    const request = new Request(`https://example.test/api/brand/${a.brandAsset.id}`);
+    const response = await getBrandAsset(request, {
+      params: Promise.resolve({ assetId: a.brandAsset.id }),
+    });
+    expect(response.status).toBe(404);
+
+    // Control: B's own brand asset id, same route, same session — must not
+    // 404, proving the 404 above is tenancy, not a broken route.
+    const ownRequest = new Request(`https://example.test/api/brand/${b.brandAsset.id}`);
+    const ownResponse = await getBrandAsset(ownRequest, {
+      params: Promise.resolve({ assetId: b.brandAsset.id }),
+    });
+    expect(ownResponse.status).not.toBe(404);
+  });
+});

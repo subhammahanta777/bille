@@ -17,14 +17,18 @@ import { clearXeroTokenSet, readXeroTokenSet } from "@/lib/integrations/xero/tok
 export const dynamic = "force-dynamic";
 
 export async function POST(): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
   }
 
-  const [credentials, tokenSet] = await Promise.all([readXeroCredentials(), readXeroTokenSet()]);
+  const [credentials, tokenSet] = await Promise.all([
+    readXeroCredentials(user.businessId),
+    readXeroTokenSet(user.businessId),
+  ]);
 
   if (credentials && tokenSet) {
     try {
@@ -40,7 +44,7 @@ export async function POST(): Promise<Response> {
     }
   }
 
-  await clearXeroTokenSet();
+  await clearXeroTokenSet(user.businessId);
 
   return new Response(null, { status: 204 });
 }

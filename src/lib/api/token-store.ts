@@ -25,6 +25,8 @@ import { API_TOKEN_PREFIX, generateApiToken, hashApiToken, tokenSuffix } from ".
 
 export interface ApiTokenRecord {
   id: string;
+  /** The business this token authorises access to. Never crosses tenants. */
+  businessId: string;
   name: string;
   tokenHash: string;
   /** Last 4 characters of the raw token, so the owner can tell tokens apart in a list. */
@@ -54,13 +56,20 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** Every token, active and revoked, newest first. Never carries the raw secret. */
-export async function listApiTokens(): Promise<ApiTokenRecord[]> {
+/**
+ * Every token for one business, active and revoked, newest first. Never
+ * carries the raw secret. Scoped by `businessId` so one business's owner can
+ * never list (or, via `revokeApiToken`, touch) another business's tokens.
+ */
+export async function listApiTokens(businessId: string): Promise<ApiTokenRecord[]> {
   const all = await readAll();
-  return [...all].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return all
+    .filter((row) => row.businessId === businessId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export interface CreateApiTokenInput {
+  businessId: string;
   name: string;
   scopes: ApiScope[];
   createdByUserId: string | null;
@@ -75,6 +84,7 @@ export async function createApiToken(
     const token = generateApiToken();
     const record: ApiTokenRecord = {
       id: randomUUID(),
+      businessId: input.businessId,
       name: input.name,
       tokenHash: hashApiToken(token),
       suffix: tokenSuffix(token),
@@ -115,11 +125,18 @@ export async function touchApiToken(id: string): Promise<void> {
   }
 }
 
-/** Revokes a token. Idempotent: revoking twice is not an error. */
-export async function revokeApiToken(id: string): Promise<boolean> {
+/**
+ * Revokes a token. Idempotent: revoking twice is not an error.
+ *
+ * `businessId` is required and checked before anything is written: a token
+ * belonging to another business is treated exactly like a nonexistent one
+ * (returns `false`), so a cross-tenant id cannot be distinguished from a
+ * wrong id, and cannot be revoked, listed, or otherwise touched.
+ */
+export async function revokeApiToken(id: string, businessId: string): Promise<boolean> {
   return enqueue(async () => {
     const all = await readAll();
-    const row = all.find((r) => r.id === id);
+    const row = all.find((r) => r.id === id && r.businessId === businessId);
     if (!row) return false;
     row.revokedAt ??= new Date().toISOString();
     await writeJsonFile(storePath(), all);

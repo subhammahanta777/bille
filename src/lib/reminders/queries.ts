@@ -15,7 +15,7 @@ import { listReminderHistory, type ReminderHistoryEntry } from "./log";
 export type { ReminderHistoryEntry };
 
 export async function getReminderHistory(documentId: string): Promise<ReminderHistoryEntry[]> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
   if (!isUuid(documentId)) return [];
-  return listReminderHistory(documentId);
+  return listReminderHistory(user.businessId, documentId);
 }

@@ -157,6 +157,13 @@ export interface EmailBrand {
 }
 
 export interface SendEmailOptions {
+  /**
+   * Which business is sending — resolves the SMTP credentials, sender
+   * identity and brand this message renders with, and is stamped on the
+   * audit entry. Every business sends as itself, so this is never optional:
+   * a job with no business to send for has nothing to resolve `from` against.
+   */
+  businessId: string;
   cc?: EmailRecipient | readonly EmailRecipient[];
   bcc?: EmailRecipient | readonly EmailRecipient[];
   replyTo?: string;

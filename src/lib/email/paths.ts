@@ -7,7 +7,10 @@ import "server-only";
  * Two directories, both created on demand:
  *
  *   `.mail/`     the development mailbox — `.eml` files and HTML previews.
- *   `.secrets/`  the SMTP credential file, mode 0600 inside a 0700 directory.
+ *   `.secrets/`  one SMTP credential file per business, mode 0600 inside a
+ *                0700 directory — `smtp.<businessId>.json`, since each
+ *                business sends as itself and must not be able to read (or
+ *                overwrite) another business's transport credentials.
  *
  * Each gets a `.gitignore` containing `*` the first time it is created, so the
  * directory ignores itself and its contents. A nested `.gitignore` that ignores
@@ -40,10 +43,9 @@ export function secretsDir(): string {
   return resolveDir(process.env.MAIL_SECRETS_DIR, ".secrets");
 }
 
-export function smtpConfigPath(): string {
-  const override = (process.env.SMTP_CONFIG_PATH ?? "").trim();
-  if (override !== "") return path.resolve(override);
-  return path.join(secretsDir(), "smtp.json");
+/** One credential file per tenant — `businessId` is never optional here. */
+export function smtpConfigPath(businessId: string): string {
+  return path.join(secretsDir(), `smtp.${businessId}.json`);
 }
 
 /** Creates the directory if needed and drops the self-ignoring `.gitignore`. */

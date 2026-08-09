@@ -8,7 +8,7 @@ import "server-only";
  * module note in `./clients.ts`.
  */
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { documents, payments, type Payment } from "@/db/schema";
@@ -36,12 +36,15 @@ export function parsePaymentInput(
   return { ok: true, data: parsed.data };
 }
 
-export async function listPaymentsApi(documentId: string): Promise<Payment[]> {
+export async function listPaymentsApi(documentId: string, businessId: string): Promise<Payment[]> {
   if (!isUuid(documentId)) return [];
+  // Filtering on `payments.businessId` (not a join through `documents`) is
+  // enough on its own since payments are always stamped with the business
+  // that recorded them, and cheaper than a join.
   return db
     .select()
     .from(payments)
-    .where(eq(payments.documentId, documentId))
+    .where(and(eq(payments.documentId, documentId), eq(payments.businessId, businessId)))
     .orderBy(payments.paidAt);
 }
 
@@ -50,12 +53,13 @@ export class PaymentRecordError extends Error {}
 export async function recordPaymentApi(
   input: PaymentInput,
   actor: { userId: string | null },
+  businessId: string,
 ): Promise<Payment> {
   const created = await db.transaction(async (tx) => {
     const [document] = await tx
       .select()
       .from(documents)
-      .where(eq(documents.id, input.documentId))
+      .where(and(eq(documents.id, input.documentId), eq(documents.businessId, businessId)))
       .limit(1);
     if (!document) throw new PaymentRecordError("That document could not be found.");
 
@@ -64,6 +68,7 @@ export async function recordPaymentApi(
     const [row] = await tx
       .insert(payments)
       .values({
+        businessId,
         documentId: document.id,
         amount: amount.amount,
         currency: document.currency,

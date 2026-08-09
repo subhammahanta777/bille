@@ -54,6 +54,7 @@ describe("brand storage", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     clearR2Env();
     delete process.env.BILLE_UPLOAD_DIR;
     await rm(uploadDir, { recursive: true, force: true });
@@ -130,5 +131,15 @@ describe("brand storage", () => {
 
       await expect(readBrandFile(`brand/${NESTED_SEGMENT}/gone.png`)).resolves.toBeNull();
     });
+  });
+
+  it("refuses disposable local storage in production when R2 is incomplete", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.R2_ACCOUNT_ID = "test-account";
+    const { writeBrandFile } = await import("./storage");
+
+    await expect(
+      writeBrandFile(new TextEncoder().encode("bytes"), "png", BUSINESS_ID),
+    ).rejects.toThrow("R2 storage is not fully configured");
   });
 });

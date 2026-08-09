@@ -21,16 +21,16 @@
  */
 
 import { refresh } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
+import { brandAssets, settings, type LogoPlacement } from "@/db/schema";
 import {
-  brandAssets,
-  settings,
-  SETTINGS_ROW_ID,
-  type LogoPlacement,
-} from "@/db/schema";
-import { isAuthorizationError, requirePermission, type AuthUser } from "@/lib/auth";
+  assertOwnedByCurrentBusiness,
+  isAuthorizationError,
+  requirePermission,
+  type AuthUser,
+} from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
 
 import { PLACEMENTS } from "./precedence";
@@ -105,16 +105,21 @@ export async function uploadBrandAssetAction(
     throw error;
   }
 
-  const storagePath = await writeBrandFile(validated.bytes, validated.extension);
+  const storagePath = await writeBrandFile(validated.bytes, validated.extension, user.businessId);
 
   try {
     const created = await db.transaction(async (tx) => {
-      const [existing] = await tx.select({ id: brandAssets.id }).from(brandAssets).limit(1);
+      const [existing] = await tx
+        .select({ id: brandAssets.id })
+        .from(brandAssets)
+        .where(eq(brandAssets.businessId, user.businessId))
+        .limit(1);
       const isFirst = !existing;
 
       const [row] = await tx
         .insert(brandAssets)
         .values({
+          businessId: user.businessId,
           name,
           storagePath,
           originalFilename: (file as File).name || `logo.${validated.extension}`,
@@ -133,9 +138,9 @@ export async function uploadBrandAssetAction(
       if (isFirst) {
         await tx
           .insert(settings)
-          .values({ id: SETTINGS_ROW_ID, defaultBrandAssetId: row.id })
+          .values({ businessId: user.businessId, defaultBrandAssetId: row.id })
           .onConflictDoUpdate({
-            target: settings.id,
+            target: settings.businessId,
             set: { defaultBrandAssetId: row.id, updatedAt: new Date() },
           });
       }
@@ -175,6 +180,7 @@ export async function replaceBrandAssetAction(id: string, file: File): Promise<v
 
   const [existing] = await db.select().from(brandAssets).where(eq(brandAssets.id, id)).limit(1);
   if (!existing) throw new Error("That logo could not be found.");
+  await assertOwnedByCurrentBusiness(existing.businessId);
 
   let validated;
   try {
@@ -184,7 +190,7 @@ export async function replaceBrandAssetAction(id: string, file: File): Promise<v
     throw error;
   }
 
-  const storagePath = await writeBrandFile(validated.bytes, validated.extension);
+  const storagePath = await writeBrandFile(validated.bytes, validated.extension, existing.businessId);
 
   try {
     await db
@@ -199,7 +205,7 @@ export async function replaceBrandAssetAction(id: string, file: File): Promise<v
         checksum: validated.checksum,
         updatedAt: new Date(),
       })
-      .where(eq(brandAssets.id, id));
+      .where(and(eq(brandAssets.id, id), eq(brandAssets.businessId, existing.businessId)));
   } catch (error) {
     await deleteBrandFile(storagePath);
     throw error;
@@ -226,7 +232,18 @@ export async function setBrandAssetPlacementAction(
   if (!UUID_PATTERN.test(id)) throw new Error("That logo could not be found.");
   if (!isPlacement(placement)) throw new Error("That is not a valid placement.");
 
-  await db.update(brandAssets).set({ placement, updatedAt: new Date() }).where(eq(brandAssets.id, id));
+  const [existing] = await db
+    .select({ businessId: brandAssets.businessId })
+    .from(brandAssets)
+    .where(eq(brandAssets.id, id))
+    .limit(1);
+  if (!existing) throw new Error("That logo could not be found.");
+  await assertOwnedByCurrentBusiness(existing.businessId);
+
+  await db
+    .update(brandAssets)
+    .set({ placement, updatedAt: new Date() })
+    .where(and(eq(brandAssets.id, id), eq(brandAssets.businessId, existing.businessId)));
 
   await recordAudit({
     entityType: "brand_assets",
@@ -244,24 +261,47 @@ export async function setBrandAssetPlacementAction(
  * `brand_assets_single_default` allows exactly one `is_default` row, so the
  * demotion and promotion run in one transaction, and the `settings` pointer is
  * kept in step since `resolveBranding` prefers it over the flag.
+ *
+ * NOTE: `brand_assets_single_default` (see `src/db/schema.ts`) is a *global*
+ * partial unique index on `is_default` alone, not `(business_id, is_default)`.
+ * The demotion below is correctly scoped to this business, but the index
+ * itself is not — so a second business setting its own default logo will hit
+ * a unique-constraint violation once any business anywhere already has one.
+ * That is a schema fix outside this file's ownership; flagging it rather than
+ * editing `src/db/schema.ts`/migrations here.
  */
 export async function setDefaultBrandAssetAction(id: string): Promise<void> {
   await guard();
   if (!UUID_PATTERN.test(id)) throw new Error("That logo could not be found.");
 
+  const [existing] = await db
+    .select({ businessId: brandAssets.businessId })
+    .from(brandAssets)
+    .where(eq(brandAssets.id, id))
+    .limit(1);
+  if (!existing) throw new Error("That logo could not be found.");
+  await assertOwnedByCurrentBusiness(existing.businessId);
+
+  const businessId = existing.businessId;
+
   await db.transaction(async (tx) => {
-    await tx.update(brandAssets).set({ isDefault: false, updatedAt: new Date() });
+    // Demotion is scoped to this business only — every other tenant's
+    // `is_default` row must stay untouched.
+    await tx
+      .update(brandAssets)
+      .set({ isDefault: false, updatedAt: new Date() })
+      .where(eq(brandAssets.businessId, businessId));
 
     await tx
       .update(brandAssets)
       .set({ isDefault: true, updatedAt: new Date() })
-      .where(eq(brandAssets.id, id));
+      .where(and(eq(brandAssets.id, id), eq(brandAssets.businessId, businessId)));
 
     await tx
       .insert(settings)
-      .values({ id: SETTINGS_ROW_ID, defaultBrandAssetId: id })
+      .values({ businessId, defaultBrandAssetId: id })
       .onConflictDoUpdate({
-        target: settings.id,
+        target: settings.businessId,
         set: { defaultBrandAssetId: id, updatedAt: new Date() },
       });
   });
@@ -283,8 +323,11 @@ export async function removeBrandAssetAction(id: string): Promise<void> {
 
   const [existing] = await db.select().from(brandAssets).where(eq(brandAssets.id, id)).limit(1);
   if (!existing) return;
+  await assertOwnedByCurrentBusiness(existing.businessId);
 
-  await db.delete(brandAssets).where(eq(brandAssets.id, id));
+  await db
+    .delete(brandAssets)
+    .where(and(eq(brandAssets.id, id), eq(brandAssets.businessId, existing.businessId)));
   await deleteBrandFile(existing.storagePath);
 
   await recordAudit({

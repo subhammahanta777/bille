@@ -19,7 +19,7 @@ export async function GET(
   const { id } = await context.params;
   if (!isUuid(id)) return notFound("That client could not be found.");
 
-  const client = await getClientApi(id);
+  const client = await getClientApi(id, auth.auth.businessId);
   if (!client) return notFound("That client could not be found.");
   return NextResponse.json(client);
 }
@@ -46,7 +46,7 @@ export async function PATCH(
   const parsed = parseClientInput(payload);
   if (!parsed.ok) return badRequest("Check the submitted fields.", parsed.issues);
 
-  const updated = await updateClientApi(id, parsed.data, { userId: auth.auth.userId });
+  const updated = await updateClientApi(id, parsed.data, { userId: auth.auth.userId }, auth.auth.businessId);
   if (!updated) return notFound("That client could not be found.");
   return NextResponse.json(updated);
 }
@@ -63,7 +63,7 @@ export async function DELETE(
   const { id } = await context.params;
   if (!isUuid(id)) return notFound("That client could not be found.");
 
-  const result = await archiveClientApi(id, { userId: auth.auth.userId });
+  const result = await archiveClientApi(id, { userId: auth.auth.userId }, auth.auth.businessId);
   if (!result.ok) return notFound(result.message);
   return new Response(null, { status: 204 });
 }

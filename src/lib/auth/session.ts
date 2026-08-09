@@ -104,6 +104,24 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 }
 
 /**
+ * The signed-in caller's tenant, or `null` if nobody is signed in.
+ *
+ * This is THE function every other feature area scopes its queries by —
+ * `WHERE business_id = await currentBusinessId()` (or the Drizzle equivalent)
+ * belongs on every read and write of a multi-tenant table. Backed by the same
+ * per-request `cache()` as `getSession`, so calling it once per query helper
+ * costs nothing extra.
+ *
+ * Returns `null` rather than throwing so it composes with `getCurrentUser()`;
+ * callers on an already-authenticated path (after `requireUser()` /
+ * `requirePermission()`) can rely on it being non-null, or just read
+ * `user.businessId` off the user they already have in hand.
+ */
+export async function currentBusinessId(): Promise<string | null> {
+  return (await getCurrentUser())?.businessId ?? null;
+}
+
+/**
  * Revoke the caller's session and clear the cookie.
  *
  * Deletes the row first: if the cookie write somehow fails, the credential is

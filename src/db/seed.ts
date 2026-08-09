@@ -27,6 +27,7 @@ import { closeConnection, db, type Transaction } from "./client";
 import { hashPassword } from "./password";
 import {
   brandAssets,
+  businesses,
   clients,
   documentLineItems,
   documents,
@@ -37,7 +38,6 @@ import {
   recurringInvoiceLineItems,
   recurringInvoices,
   settings,
-  SETTINGS_ROW_ID,
   themes,
   users,
   type DocumentStatus,
@@ -508,7 +508,25 @@ function formatNumber(documentType: DocumentType, sequenceValue: number): string
 /* Seed steps                                                                 */
 /* -------------------------------------------------------------------------- */
 
-async function seedOwner(tx: Transaction): Promise<string> {
+const BUSINESS_NAME = "Rowe Studio";
+
+/** The dev account's single tenant. Matched by name so re-seeding is idempotent. */
+async function seedBusiness(tx: Transaction): Promise<string> {
+  const existing = await tx.query.businesses.findFirst({
+    where: (b, { eq: matches }) => matches(b.name, BUSINESS_NAME),
+    columns: { id: true },
+  });
+  if (existing) return existing.id;
+
+  const [created] = await tx
+    .insert(businesses)
+    .values({ name: BUSINESS_NAME })
+    .returning({ id: businesses.id });
+  if (!created) throw new Error("Failed to create the seed business.");
+  return created.id;
+}
+
+async function seedOwner(tx: Transaction, businessId: string): Promise<string> {
   // Matched by lookup rather than ON CONFLICT: the uniqueness constraint is the
   // expression index on lower(email), which `onConflictDoUpdate` cannot target.
   const existing = await tx.query.users.findFirst({
@@ -518,6 +536,7 @@ async function seedOwner(tx: Transaction): Promise<string> {
 
   const hashedPassword = await hashPassword(OWNER_PASSWORD);
   const values = {
+    businessId,
     email: OWNER_EMAIL,
     hashedPassword,
     name: "Alex Rowe",
@@ -556,7 +575,11 @@ const SEED_BRAND_DIRECTORY = "brand";
  * (no `server-only`), so this doubles as a smoke test that the sanitiser
  * accepts ordinary, well-formed markup.
  */
-async function seedBrandAsset(tx: Transaction, ownerId: string): Promise<string> {
+async function seedBrandAsset(
+  tx: Transaction,
+  ownerId: string,
+  businessId: string,
+): Promise<string> {
   const name = "Bille Default";
 
   const existing = await tx.query.brandAssets.findFirst({
@@ -582,6 +605,7 @@ async function seedBrandAsset(tx: Transaction, ownerId: string): Promise<string>
   const [created] = await tx
     .insert(brandAssets)
     .values({
+      businessId,
       name,
       storagePath,
       originalFilename: "bille-default-logo.svg",
@@ -599,9 +623,14 @@ async function seedBrandAsset(tx: Transaction, ownerId: string): Promise<string>
   return created.id;
 }
 
-async function seedTheme(tx: Transaction, brandAssetId: string): Promise<string> {
+async function seedTheme(
+  tx: Transaction,
+  brandAssetId: string,
+  businessId: string,
+): Promise<string> {
   const name = "Bille Default";
   const values = {
+    businessId,
     name,
     description:
       "The house style: Action Blue as the only accent, ink-black text on white, hairline rules, no shadows.",
@@ -645,10 +674,15 @@ async function seedTheme(tx: Transaction, brandAssetId: string): Promise<string>
   return created.id;
 }
 
-async function seedSettings(tx: Transaction, themeId: string, brandAssetId: string): Promise<void> {
+async function seedSettings(
+  tx: Transaction,
+  themeId: string,
+  brandAssetId: string,
+  businessId: string,
+): Promise<void> {
   const values = {
-    id: SETTINGS_ROW_ID,
-    businessName: "Rowe Studio",
+    businessId,
+    businessName: BUSINESS_NAME,
     legalName: "Rowe Studio Ltd",
     contactEmail: "hello@rowestudio.co.uk",
     contactPhone: "+44 20 3608 1177",
@@ -713,10 +747,10 @@ async function seedSettings(tx: Transaction, themeId: string, brandAssetId: stri
   await tx
     .insert(settings)
     .values(values)
-    .onConflictDoUpdate({ target: settings.id, set: values });
+    .onConflictDoUpdate({ target: settings.businessId, set: values });
 }
 
-async function seedClients(tx: Transaction): Promise<Map<string, string>> {
+async function seedClients(tx: Transaction, businessId: string): Promise<Map<string, string>> {
   const byName = new Map<string, string>();
 
   for (const client of SEED_CLIENTS) {
@@ -728,13 +762,16 @@ async function seedClients(tx: Transaction): Promise<Map<string, string>> {
     if (existing) {
       await tx
         .update(clients)
-        .set({ ...client, updatedAt: new Date() })
+        .set({ ...client, businessId, updatedAt: new Date() })
         .where(eq(clients.id, existing.id));
       byName.set(client.companyName, existing.id);
       continue;
     }
 
-    const [created] = await tx.insert(clients).values(client).returning({ id: clients.id });
+    const [created] = await tx
+      .insert(clients)
+      .values({ ...client, businessId })
+      .returning({ id: clients.id });
     if (!created) throw new Error(`Failed to create client ${client.companyName}.`);
     byName.set(client.companyName, created.id);
   }
@@ -742,11 +779,12 @@ async function seedClients(tx: Transaction): Promise<Map<string, string>> {
   return byName;
 }
 
-async function seedProducts(tx: Transaction): Promise<Map<string, string>> {
+async function seedProducts(tx: Transaction, businessId: string): Promise<Map<string, string>> {
   const bySku = new Map<string, string>();
 
   for (const product of SEED_PRODUCTS) {
     const values = {
+      businessId,
       sku: product.sku,
       name: product.name,
       description: product.description,
@@ -782,6 +820,7 @@ async function seedDocuments(
   productIds: Map<string, string>,
   themeId: string,
   ownerId: string,
+  businessId: string,
 ): Promise<void> {
   for (const seed of SEED_DOCUMENTS) {
     const clientId = clientIds.get(seed.clientCompany);
@@ -812,6 +851,7 @@ async function seedDocuments(
     const isDraft = seed.status === "draft";
 
     const documentValues = {
+      businessId,
       documentType: seed.documentType,
       clientId,
       status: seed.status,
@@ -905,6 +945,7 @@ async function seedDocuments(
       const paidInFull = equals(paid, totals.total);
 
       await tx.insert(payments).values({
+        businessId,
         documentId,
         amount: paid.amount,
         currency: CURRENCY,
@@ -918,7 +959,7 @@ async function seedDocuments(
   }
 }
 
-async function seedNumberingSequences(tx: Transaction): Promise<void> {
+async function seedNumberingSequences(tx: Transaction, businessId: string): Promise<void> {
   const highest = new Map<DocumentType, number>();
   for (const seed of SEED_DOCUMENTS) {
     highest.set(
@@ -930,9 +971,13 @@ async function seedNumberingSequences(tx: Transaction): Promise<void> {
   for (const [documentType, lastValue] of highest) {
     await tx
       .insert(numberingSequences)
-      .values({ documentType, periodKey: String(YEAR), lastValue })
+      .values({ businessId, documentType, periodKey: String(YEAR), lastValue })
       .onConflictDoUpdate({
-        target: [numberingSequences.documentType, numberingSequences.periodKey],
+        target: [
+          numberingSequences.businessId,
+          numberingSequences.documentType,
+          numberingSequences.periodKey,
+        ],
         // Never move a live sequence backwards, even when re-seeding.
         set: {
           lastValue: raw`greatest(${numberingSequences.lastValue}, ${lastValue})`,
@@ -948,12 +993,14 @@ async function seedRecurring(
   productIds: Map<string, string>,
   themeId: string,
   ownerId: string,
+  businessId: string,
 ): Promise<void> {
   const name = "Northwind — monthly support retainer";
   const clientId = clientIds.get("Northwind Analytics Ltd");
   if (!clientId) throw new Error("Northwind client missing.");
 
   const values = {
+    businessId,
     name,
     clientId,
     interval: "monthly" as const,
@@ -1019,7 +1066,7 @@ async function seedRecurring(
   ]);
 }
 
-async function seedExpenses(tx: Transaction, ownerId: string): Promise<void> {
+async function seedExpenses(tx: Transaction, ownerId: string, businessId: string): Promise<void> {
   for (const expense of SEED_EXPENSES) {
     const net = fromMajor(expense.amountMajor, CURRENCY);
     const taxTotals = calculateDocumentTotals({
@@ -1030,6 +1077,7 @@ async function seedExpenses(tx: Transaction, ownerId: string): Promise<void> {
     });
 
     const values = {
+      businessId,
       vendor: expense.vendor,
       description: expense.description,
       expenseDate: daysFromToday(expense.dayOffset),
@@ -1063,16 +1111,17 @@ async function seedExpenses(tx: Transaction, ownerId: string): Promise<void> {
 
 async function main(): Promise<void> {
   await db.transaction(async (tx) => {
-    const ownerId = await seedOwner(tx);
-    const brandAssetId = await seedBrandAsset(tx, ownerId);
-    const themeId = await seedTheme(tx, brandAssetId);
-    await seedSettings(tx, themeId, brandAssetId);
-    const clientIds = await seedClients(tx);
-    const productIds = await seedProducts(tx);
-    await seedDocuments(tx, clientIds, productIds, themeId, ownerId);
-    await seedNumberingSequences(tx);
-    await seedRecurring(tx, clientIds, productIds, themeId, ownerId);
-    await seedExpenses(tx, ownerId);
+    const businessId = await seedBusiness(tx);
+    const ownerId = await seedOwner(tx, businessId);
+    const brandAssetId = await seedBrandAsset(tx, ownerId, businessId);
+    const themeId = await seedTheme(tx, brandAssetId, businessId);
+    await seedSettings(tx, themeId, brandAssetId, businessId);
+    const clientIds = await seedClients(tx, businessId);
+    const productIds = await seedProducts(tx, businessId);
+    await seedDocuments(tx, clientIds, productIds, themeId, ownerId, businessId);
+    await seedNumberingSequences(tx, businessId);
+    await seedRecurring(tx, clientIds, productIds, themeId, ownerId, businessId);
+    await seedExpenses(tx, ownerId, businessId);
   });
 
   const [counts] = await db.execute<{

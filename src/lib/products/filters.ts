@@ -43,10 +43,15 @@ export function productStatusCondition(status: ProductStatusFilter): SQL | undef
   return undefined;
 }
 
-/** The list view's complete `WHERE`. */
+/** The list view's complete `WHERE`, always scoped to the caller's business. */
 export function productListCondition(
+  businessId: string,
   search: string | undefined,
   status: ProductStatusFilter,
 ): SQL | undefined {
-  return and(productSearchCondition(search), productStatusCondition(status));
+  return and(
+    eq(products.businessId, businessId),
+    productSearchCondition(search),
+    productStatusCondition(status),
+  );
 }

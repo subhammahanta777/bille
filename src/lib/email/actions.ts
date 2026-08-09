@@ -18,7 +18,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db/client";
-import { settings, SETTINGS_ROW_ID } from "@/db/schema";
+import { settings } from "@/db/schema";
 import { isAuthorizationError, requirePermission } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
 
@@ -54,8 +54,9 @@ export async function saveSmtpAction(
   _previous: EmailFormState,
   formData: FormData,
 ): Promise<EmailFormState> {
+  let user;
   try {
-    await requirePermission("manage_settings");
+    user = await requirePermission("manage_settings");
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -74,7 +75,7 @@ export async function saveSmtpAction(
     return { status: "error", message: "Check the highlighted fields.", fieldErrors: fieldErrorsFrom(parsed.error) };
   }
 
-  const { encrypted } = await writeStoredSmtpConfig({
+  const { encrypted } = await writeStoredSmtpConfig(user.businessId, {
     host: parsed.data.host,
     port: parsed.data.port,
     secure: parsed.data.secure,
@@ -105,14 +106,15 @@ export async function clearSmtpAction(
   _previous: EmailFormState,
   _formData: FormData,
 ): Promise<EmailFormState> {
+  let user;
   try {
-    await requirePermission("manage_settings");
+    user = await requirePermission("manage_settings");
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
   }
 
-  await clearStoredSmtpConfig();
+  await clearStoredSmtpConfig(user.businessId);
   await recordAudit({
     entityType: "email_smtp_config",
     action: "deleted",
@@ -129,14 +131,15 @@ export async function testSmtpConnectionAction(
   _previous: EmailFormState,
   _formData: FormData,
 ): Promise<EmailFormState> {
+  let user;
   try {
-    await requirePermission("manage_settings");
+    user = await requirePermission("manage_settings");
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
   }
 
-  const config = await resolveConfig();
+  const config = await resolveConfig(user.businessId);
   if (!config.smtp) {
     return { status: "error", message: "No SMTP server is configured yet." };
   }
@@ -155,8 +158,9 @@ export async function saveSenderIdentityAction(
   _previous: EmailFormState,
   formData: FormData,
 ): Promise<EmailFormState> {
+  let user;
   try {
-    await requirePermission("manage_settings");
+    user = await requirePermission("manage_settings");
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -177,16 +181,20 @@ export async function saveSenderIdentityAction(
     Object.entries(parsed.data).map(([key, value]) => [key, value === "" ? null : value]),
   );
 
-  const [existing] = await db.select().from(settings).where(eq(settings.id, SETTINGS_ROW_ID)).limit(1);
+  const [existing] = await db
+    .select()
+    .from(settings)
+    .where(eq(settings.businessId, user.businessId))
+    .limit(1);
 
   await db
     .insert(settings)
-    .values({ id: SETTINGS_ROW_ID, ...values })
-    .onConflictDoUpdate({ target: settings.id, set: { ...values, updatedAt: new Date() } });
+    .values({ businessId: user.businessId, ...values })
+    .onConflictDoUpdate({ target: settings.businessId, set: { ...values, updatedAt: new Date() } });
 
   await recordAudit({
     entityType: "settings",
-    entityId: String(SETTINGS_ROW_ID),
+    entityId: user.businessId,
     action: existing ? "updated" : "created",
     summary: "Email sender identity updated.",
   });
@@ -211,8 +219,9 @@ export async function sendTestEmailAction(
   _previous: EmailFormState,
   formData: FormData,
 ): Promise<EmailFormState> {
+  let user;
   try {
-    await requirePermission("manage_settings");
+    user = await requirePermission("manage_settings");
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -229,6 +238,7 @@ export async function sendTestEmailAction(
 
   const entry = TEMPLATE_REGISTRY[parsed.data.template];
   const result = await sendEmail(parsed.data.template, parsed.data.to, entry.sample(), {
+    businessId: user.businessId,
     entityType: "email_test",
   });
 

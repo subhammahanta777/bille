@@ -41,7 +41,7 @@ export async function POST(
   // this refuses a valid IPN for one document replayed against another's URL.
   if (fields.custom !== token) return ok();
 
-  const options = await getPublicPaymentOptions();
+  const options = await getPublicPaymentOptions(access.businessId);
   const receiver = (fields.business || fields.receiver_email || "").trim().toLowerCase();
   if (!options.paypal.email || receiver !== options.paypal.email.toLowerCase()) return ok();
 

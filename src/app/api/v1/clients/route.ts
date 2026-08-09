@@ -29,7 +29,7 @@ export async function GET(request: Request): Promise<Response> {
   const archivedParam = url.searchParams.get("archived");
   const archived = archivedParam === null ? undefined : archivedParam === "true";
 
-  const result = await listClientsApi({ ...page, search, archived });
+  const result = await listClientsApi(auth.auth.businessId, { ...page, search, archived });
   return NextResponse.json(result);
 }
 
@@ -49,6 +49,6 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = parseClientInput(payload);
   if (!parsed.ok) return badRequest("Check the submitted fields.", parsed.issues);
 
-  const created = await createClientApi(parsed.data, { userId: auth.auth.userId });
+  const created = await createClientApi(parsed.data, { userId: auth.auth.userId }, auth.auth.businessId);
   return NextResponse.json(created, { status: 201 });
 }

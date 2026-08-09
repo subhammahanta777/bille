@@ -126,6 +126,7 @@ export async function sendDocumentAction(
         paymentInstructions: document.paymentInstructions,
       },
       {
+        businessId: user.businessId,
         subjectOverride: subject,
         attachments: [
           {

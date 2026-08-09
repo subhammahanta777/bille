@@ -19,7 +19,7 @@ import "server-only";
  * together when the outer transaction commits.
  */
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { Transaction } from "@/db/client";
 import { clients, documentLineItems, documents, payments, type DocumentType } from "@/db/schema";
@@ -86,8 +86,9 @@ export async function commitMigrationPlan(
   input: MigrationInput,
   tx: Transaction,
   actorUserId: string,
+  businessId: string,
 ): Promise<MigrationReport> {
-  const plan = await buildMigrationPlan(input, tx);
+  const plan = await buildMigrationPlan(input, tx, businessId);
 
   /* ---------------------------------------------------------------- clients */
 
@@ -133,7 +134,10 @@ export async function commitMigrationPlan(
       if (row.action === "update") {
         const existingId = row.existingId!;
         await tx.transaction(async (sp) => {
-          await sp.update(clients).set(clientUpdateValues(row.values!)).where(eq(clients.id, existingId));
+          await sp
+            .update(clients)
+            .set(clientUpdateValues(row.values!))
+            .where(and(eq(clients.id, existingId), eq(clients.businessId, businessId)));
         });
         clientIdByIndex.set(row.index - 1, existingId);
         await recordAudit(
@@ -153,7 +157,7 @@ export async function commitMigrationPlan(
           message: `Updated ${row.changes.join(", ")}.`,
         });
       } else {
-        const values = clientInsertValues(row.values!, input.options.defaultCurrency);
+        const values = clientInsertValues(row.values!, input.options.defaultCurrency, businessId);
         const id = await tx.transaction(async (sp) => {
           const [created] = await sp.insert(clients).values(values).returning({ id: clients.id });
           if (!created) throw new Error("The client row was not created.");
@@ -234,7 +238,13 @@ export async function commitMigrationPlan(
     }
 
     try {
-      const anchor = await continuityAnchorFor(parsed.documentType, parsed.number, parsed.issueDate, tx);
+      const anchor = await continuityAnchorFor(
+        parsed.documentType,
+        parsed.number,
+        parsed.issueDate,
+        tx,
+        businessId,
+      );
 
       await tx.transaction(async (sp) => {
         const totals = derivedTotals.totals;
@@ -243,6 +253,7 @@ export async function commitMigrationPlan(
         const [created] = await sp
           .insert(documents)
           .values({
+            businessId,
             documentType: parsed.documentType,
             clientId,
             status: statusPlan.status,
@@ -294,6 +305,7 @@ export async function commitMigrationPlan(
         if (statusPlan.paymentAmount) {
           const amount = fromMajor(statusPlan.paymentAmount, parsed.currency);
           await sp.insert(payments).values({
+            businessId,
             documentId: created.id,
             amount: amount.amount,
             currency: parsed.currency,
@@ -339,7 +351,7 @@ export async function commitMigrationPlan(
 
   const numberingAdvanced: NumberingAdvance[] = [];
   for (const bucket of maxByBucket(anchors).values()) {
-    await advanceSequence(bucket.documentType, bucket.periodKey, bucket.sequenceValue, tx);
+    await advanceSequence(bucket.documentType, bucket.periodKey, bucket.sequenceValue, tx, businessId);
     numberingAdvanced.push({
       documentType: bucket.documentType,
       periodKey: bucket.periodKey,

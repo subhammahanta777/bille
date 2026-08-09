@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import {
   Badge,
@@ -39,7 +39,7 @@ export const dynamic = "force-dynamic";
  * and can be made default, duplicated or removed from there.
  */
 export default async function BrandingPage() {
-  await requireUser();
+  const user = await requireUser();
 
   const [themeList, assets, canEdit] = await Promise.all([
     listThemes(),
@@ -49,7 +49,11 @@ export default async function BrandingPage() {
 
   const defaultTheme = themeList.find((theme) => theme.isDefault && theme.scope === "account");
   const [editable] = defaultTheme
-    ? await db.select().from(themes).where(eq(themes.id, defaultTheme.id)).limit(1)
+    ? await db
+        .select()
+        .from(themes)
+        .where(and(eq(themes.id, defaultTheme.id), eq(themes.businessId, user.businessId)))
+        .limit(1)
     : [];
 
   return (

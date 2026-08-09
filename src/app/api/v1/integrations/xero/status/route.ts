@@ -14,15 +14,16 @@ import { listSyncRecords } from "@/lib/integrations/xero/sync-store";
 export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
   }
 
-  const state = await getXeroConnectionState();
-  const records = await listSyncRecords();
+  const state = await getXeroConnectionState(user.businessId);
+  const records = await listSyncRecords(user.businessId);
   const synced = Object.values(records).filter((r) => r.status === "synced").length;
   const failed = Object.values(records).filter((r) => r.status === "error").length;
 

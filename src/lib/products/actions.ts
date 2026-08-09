@@ -19,11 +19,11 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { products } from "@/db/schema";
-import { isAuthorizationError, requirePermission } from "@/lib/auth/rbac";
+import { isAuthorizationError, requirePermission, type AuthUser } from "@/lib/auth/rbac";
 
 import {
   PRODUCT_FORM_FIELDS,
@@ -45,7 +45,7 @@ export interface ProductActionResult {
 /* Guard                                                                      */
 /* -------------------------------------------------------------------------- */
 
-type Guard = { ok: true } | { ok: false; message: string };
+type Guard = { ok: true; user: AuthUser } | { ok: false; message: string };
 
 /**
  * `requirePermission` redirects a signed-out caller (by throwing Next's redirect
@@ -55,8 +55,8 @@ type Guard = { ok: true } | { ok: false; message: string };
  */
 async function guardManageProducts(): Promise<Guard> {
   try {
-    await requirePermission("manage_products");
-    return { ok: true };
+    const user = await requirePermission("manage_products");
+    return { ok: true, user };
   } catch (error) {
     if (isAuthorizationError(error)) return { ok: false, message: error.message };
     throw error;
@@ -125,12 +125,12 @@ export async function saveProductAction(
 
   try {
     if (id === null) {
-      await db.insert(products).values(row);
+      await db.insert(products).values({ ...row, businessId: guard.user.businessId });
     } else {
       const updated = await db
         .update(products)
         .set({ ...row, updatedAt: new Date() })
-        .where(eq(products.id, id))
+        .where(and(eq(products.id, id), eq(products.businessId, guard.user.businessId)))
         .returning({ id: products.id });
 
       if (updated.length === 0) {
@@ -179,7 +179,7 @@ export async function deleteProductAction(id: string): Promise<ProductActionResu
 
   const removed = await db
     .delete(products)
-    .where(eq(products.id, id))
+    .where(and(eq(products.id, id), eq(products.businessId, guard.user.businessId)))
     .returning({ id: products.id });
 
   // Deleting is idempotent: a double submit is not an error worth showing.
@@ -212,7 +212,7 @@ export async function setProductActiveAction(
   const updated = await db
     .update(products)
     .set({ isArchived: !isActive, updatedAt: new Date() })
-    .where(eq(products.id, id))
+    .where(and(eq(products.id, id), eq(products.businessId, guard.user.businessId)))
     .returning({ id: products.id });
 
   if (updated.length === 0) {

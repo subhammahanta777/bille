@@ -63,6 +63,7 @@ export async function isCurrentUserEmailVerified(): Promise<boolean> {
 async function issueVerification(params: {
   email: string;
   userId: string;
+  businessId: string;
   name: string;
   newAddress: boolean;
 }): Promise<void> {
@@ -83,7 +84,7 @@ async function issueVerification(params: {
       expiresInHours: Math.round(VERIFY_TTL_MS / (60 * 60 * 1000)),
       newAddress: params.newAddress ? params.email : null,
     },
-    { actorId: params.userId, entityType: "users", entityId: params.userId },
+    { businessId: params.businessId, actorId: params.userId, entityType: "users", entityId: params.userId },
   );
 }
 
@@ -105,6 +106,7 @@ export async function resendVerificationEmailAction(): Promise<AccountFormState>
   await issueVerification({
     email: context.user.email,
     userId: context.user.id,
+    businessId: context.user.businessId,
     name: context.user.name,
     newAddress: false,
   });
@@ -154,6 +156,7 @@ export async function requestEmailChangeAction(
   await issueVerification({
     email: newEmail,
     userId: context.user.id,
+    businessId: context.user.businessId,
     name: context.user.name,
     newAddress: true,
   });
@@ -188,7 +191,13 @@ export async function confirmVerificationAction(
   // no business leaving `@/lib/auth/store.ts`, which is the one place the
   // codebase trusts to hold one.
   const [user] = await db
-    .select({ id: users.id, name: users.name, email: users.email, isActive: users.isActive })
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      isActive: users.isActive,
+      businessId: users.businessId,
+    })
     .from(users)
     .where(eq(users.id, verification.userId))
     .limit(1);
@@ -242,7 +251,7 @@ export async function confirmVerificationAction(
           detail: `Your account's email address was changed to ${verification.email}.`,
           occurredAt: new Date().toISOString(),
         },
-        { actorId: user.id, entityType: "users", entityId: user.id },
+        { businessId: user.businessId, actorId: user.id, entityType: "users", entityId: user.id },
       );
     } catch (error) {
       console.error("Could not send the email-change security notice.", error);

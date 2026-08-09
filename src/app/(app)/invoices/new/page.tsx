@@ -60,7 +60,7 @@ export default async function NewDocumentPage({ searchParams }: PageProps<"/invo
     listClientOptions(),
     getDocumentDefaults(),
     getProductsForPicker({ limit: 100 }),
-    peekNextNumber(documentType),
+    peekNextNumber(documentType, user.businessId),
     currentUserCan("send_document"),
   ]);
 

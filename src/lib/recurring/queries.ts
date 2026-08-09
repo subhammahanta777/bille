@@ -11,7 +11,7 @@ import "server-only";
  * remembers to update a cached total.
  */
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { clients, recurringInvoiceLineItems, recurringInvoices } from "@/db/schema";
@@ -44,37 +44,43 @@ export interface RecurringSummary {
   isDue: boolean;
 }
 
-/** Every definition, soonest first. */
+/** Every definition for the current business, soonest first. */
 export async function listRecurringInvoices(): Promise<RecurringSummary[]> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
-  const [definitions, lines] = await Promise.all([
-    db
-      .select({
-        id: recurringInvoices.id,
-        name: recurringInvoices.name,
-        clientId: recurringInvoices.clientId,
-        clientName: clients.companyName,
-        interval: recurringInvoices.interval,
-        intervalCount: recurringInvoices.intervalCount,
-        nextRunDate: recurringInvoices.nextRunDate,
-        lastRunDate: recurringInvoices.lastRunDate,
-        endDate: recurringInvoices.endDate,
-        maxOccurrences: recurringInvoices.maxOccurrences,
-        occurrencesGenerated: recurringInvoices.occurrencesGenerated,
-        isActive: recurringInvoices.isActive,
-        autoSend: recurringInvoices.autoSend,
-        currency: recurringInvoices.currency,
-        dueInDays: recurringInvoices.dueInDays,
-      })
-      .from(recurringInvoices)
-      .innerJoin(clients, eq(clients.id, recurringInvoices.clientId))
-      .orderBy(asc(recurringInvoices.nextRunDate)),
-    db
-      .select()
-      .from(recurringInvoiceLineItems)
-      .orderBy(asc(recurringInvoiceLineItems.sortOrder)),
-  ]);
+  const definitions = await db
+    .select({
+      id: recurringInvoices.id,
+      name: recurringInvoices.name,
+      clientId: recurringInvoices.clientId,
+      clientName: clients.companyName,
+      interval: recurringInvoices.interval,
+      intervalCount: recurringInvoices.intervalCount,
+      nextRunDate: recurringInvoices.nextRunDate,
+      lastRunDate: recurringInvoices.lastRunDate,
+      endDate: recurringInvoices.endDate,
+      maxOccurrences: recurringInvoices.maxOccurrences,
+      occurrencesGenerated: recurringInvoices.occurrencesGenerated,
+      isActive: recurringInvoices.isActive,
+      autoSend: recurringInvoices.autoSend,
+      currency: recurringInvoices.currency,
+      dueInDays: recurringInvoices.dueInDays,
+    })
+    .from(recurringInvoices)
+    .innerJoin(clients, eq(clients.id, recurringInvoices.clientId))
+    .where(eq(recurringInvoices.businessId, user.businessId))
+    .orderBy(asc(recurringInvoices.nextRunDate));
+
+  // Line items carry no business_id of their own — scoped via the parent
+  // definitions already filtered above, not a second business_id filter.
+  const definitionIds = definitions.map((definition) => definition.id);
+  const lines = definitionIds.length
+    ? await db
+        .select()
+        .from(recurringInvoiceLineItems)
+        .where(inArray(recurringInvoiceLineItems.recurringInvoiceId, definitionIds))
+        .orderBy(asc(recurringInvoiceLineItems.sortOrder))
+    : [];
 
   const today = todayIso();
 
@@ -105,13 +111,16 @@ export async function listRecurringInvoices(): Promise<RecurringSummary[]> {
 
 /** One definition with its template lines, for the detail view. */
 export async function getRecurringInvoice(id: string) {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
   if (!isUuid(id)) return null;
 
   const [definition] = await db
     .select()
     .from(recurringInvoices)
-    .where(eq(recurringInvoices.id, id))
+    // A cross-tenant id must read exactly like a nonexistent one: filtered
+    // into the query rather than fetched then checked, so there is no
+    // existence to leak either way.
+    .where(and(eq(recurringInvoices.id, id), eq(recurringInvoices.businessId, user.businessId)))
     .limit(1);
   if (!definition) return null;
 

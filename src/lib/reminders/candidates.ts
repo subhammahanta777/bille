@@ -45,7 +45,7 @@ const paidAmountSql = sql<number>`(
   where pay.document_id = documents.id
 )`;
 
-export async function listReminderCandidates(): Promise<ReminderCandidate[]> {
+export async function listReminderCandidates(businessId: string): Promise<ReminderCandidate[]> {
   const rows = await db
     .select({
       id: documents.id,
@@ -62,6 +62,7 @@ export async function listReminderCandidates(): Promise<ReminderCandidate[]> {
     .innerJoin(clients, eq(clients.id, documents.clientId))
     .where(
       and(
+        eq(documents.businessId, businessId),
         eq(documents.documentType, "invoice"),
         inArray(documents.status, ["unpaid", "overdue"]),
         isNotNull(documents.dueDate),

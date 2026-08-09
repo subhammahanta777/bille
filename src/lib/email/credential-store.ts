@@ -7,13 +7,16 @@ import "server-only";
  * communication settings belong in the settings area, and §6 says "sensitive
  * credentials should be stored securely". The `settings` table already carries
  * the sender identity (`sender_name`, `sender_email`, `reply_to_email`,
- * `bcc_email`) and this module reads those from there. What the table has no
- * columns for is the transport itself — host, port, TLS, username, password —
- * and this build may not add migrations. Rather than smuggle a credential into
- * a text column meant for something else, the transport half is written to
- * `.secrets/smtp.json` with mode `0600` inside a `0700` directory, in the same
- * spirit as the `.env.local` sitting beside it. The columns this wants are
- * reported upward so a later migration can move it into the row it belongs in.
+ * `bcc_email`), keyed one row per business, and this module reads those from
+ * there. What the table has no columns for is the transport itself — host,
+ * port, TLS, username, password — and this build may not add migrations.
+ * Rather than smuggle a credential into a text column meant for something
+ * else, the transport half is written to `.secrets/smtp.<businessId>.json`
+ * with mode `0600` inside a `0700` directory, in the same spirit as the
+ * `.env.local` sitting beside it — one file per business, since each business
+ * sends as itself and must never be able to read or overwrite another
+ * business's SMTP credentials. The columns this wants are reported upward so a
+ * later migration can move it into the row it belongs in.
  *
  * **Encryption at rest.** Set `MAIL_SECRET_KEY` and the password is sealed with
  * AES-256-GCM under a scrypt-derived key before it is written. Without that
@@ -129,11 +132,11 @@ function isStoredFile(value: unknown): value is StoredFile {
   return typeof row.host === "string" && typeof row.port === "number";
 }
 
-/** The stored credentials, decrypted, or null when nothing has been saved. */
-export async function readStoredSmtpConfig(): Promise<StoredSmtpConfig | null> {
+/** The stored credentials for `businessId`, decrypted, or null when nothing has been saved. */
+export async function readStoredSmtpConfig(businessId: string): Promise<StoredSmtpConfig | null> {
   let raw: string;
   try {
-    raw = await readFile(smtpConfigPath(), "utf8");
+    raw = await readFile(smtpConfigPath(businessId), "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
@@ -144,7 +147,7 @@ export async function readStoredSmtpConfig(): Promise<StoredSmtpConfig | null> {
     parsed = JSON.parse(raw);
   } catch {
     throw new CredentialError(
-      `The SMTP credential file at ${smtpConfigPath()} is not valid JSON. Delete it and save the settings again.`,
+      `The SMTP credential file at ${smtpConfigPath(businessId)} is not valid JSON. Delete it and save the settings again.`,
     );
   }
 
@@ -172,9 +175,10 @@ export async function readStoredSmtpConfig(): Promise<StoredSmtpConfig | null> {
  * sending down until somebody notices.
  */
 export async function writeStoredSmtpConfig(
+  businessId: string,
   input: SmtpCredentialInput,
 ): Promise<{ encrypted: boolean }> {
-  const existing = await readStoredSmtpConfig();
+  const existing = await readStoredSmtpConfig(businessId);
   const password = input.password ?? existing?.password ?? "";
   const sealed = seal(password);
 
@@ -189,8 +193,8 @@ export async function writeStoredSmtpConfig(
   };
 
   const dir = await ensureSecretsDir();
-  const target = smtpConfigPath();
-  const temp = path.join(dir, `.smtp.${randomBytes(6).toString("hex")}.tmp`);
+  const target = smtpConfigPath(businessId);
+  const temp = path.join(dir, `.smtp.${businessId}.${randomBytes(6).toString("hex")}.tmp`);
 
   await writeFile(temp, `${JSON.stringify(file, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   await rename(temp, target);
@@ -199,9 +203,9 @@ export async function writeStoredSmtpConfig(
 }
 
 /** Forget the credentials entirely. Sending falls back to the dev mailbox. */
-export async function clearStoredSmtpConfig(): Promise<void> {
+export async function clearStoredSmtpConfig(businessId: string): Promise<void> {
   try {
-    await unlink(smtpConfigPath());
+    await unlink(smtpConfigPath(businessId));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }

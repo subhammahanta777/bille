@@ -52,10 +52,11 @@ function contentHash(document: DocumentDetailJson): string {
 
 /** Finds or creates the Xero contact for a Bille client, caching the mapping. */
 async function resolveContact(
+  businessId: string,
   connection: XeroConnection,
   client: NonNullable<DocumentDetailJson["client"]>,
 ): Promise<string> {
-  const cached = await getContactMapping(client.id);
+  const cached = await getContactMapping(businessId, client.id);
   if (cached) return cached;
 
   const escaped = client.companyName.replace(/"/g, '\\"');
@@ -66,7 +67,7 @@ async function resolveContact(
   );
   const found = existing.body.contacts?.[0];
   if (found?.contactID) {
-    await setContactMapping(client.id, found.contactID);
+    await setContactMapping(businessId, client.id, found.contactID);
     return found.contactID;
   }
 
@@ -80,7 +81,7 @@ async function resolveContact(
   const contactId = created.body.contacts?.[0]?.contactID;
   if (!contactId) throw new Error("Xero did not return a contact id for the new contact.");
 
-  await setContactMapping(client.id, contactId);
+  await setContactMapping(businessId, client.id, contactId);
   return contactId;
 }
 
@@ -103,13 +104,15 @@ async function resolveTaxTypes(connection: XeroConnection): Promise<TaxTypeResol
   };
 }
 
-export async function syncDocumentToXero(documentId: string): Promise<SyncResult> {
-  const connection = await getXeroClient();
+export async function syncDocumentToXero(businessId: string, documentId: string): Promise<SyncResult> {
+  const connection = await getXeroClient(businessId);
   if (!connection) {
     return { documentId, ok: false, message: "Xero is not connected." };
   }
 
-  const document = await getDocumentApi(documentId);
+  // `getDocumentApi` is business-scoped: a cross-tenant id comes back `null`,
+  // same as a nonexistent one.
+  const document = await getDocumentApi(documentId, businessId);
   if (!document) return { documentId, ok: false, message: "That document could not be found." };
   if (document.documentType !== "invoice") {
     return { documentId, ok: false, message: "Only invoices are synced to Xero." };
@@ -119,13 +122,13 @@ export async function syncDocumentToXero(documentId: string): Promise<SyncResult
   }
 
   const hash = contentHash(document);
-  const existing = await getSyncRecord(documentId);
+  const existing = await getSyncRecord(businessId, documentId);
   if (existing?.status === "synced" && existing.contentHash === hash) {
     return { documentId, ok: true, skipped: true, xeroInvoiceId: existing.xeroInvoiceId ?? undefined };
   }
 
   try {
-    const xeroContactId = await resolveContact(connection, document.client);
+    const xeroContactId = await resolveContact(businessId, connection, document.client);
     const resolveTaxType = await resolveTaxTypes(connection);
     const invoice = mapDocumentToXeroInvoice(document, xeroContactId, resolveTaxType);
 
@@ -138,7 +141,7 @@ export async function syncDocumentToXero(documentId: string): Promise<SyncResult
     const xeroInvoiceId = response.body.invoices?.[0]?.invoiceID;
     if (!xeroInvoiceId) throw new Error("Xero did not return an invoice id.");
 
-    await setSyncRecord(documentId, {
+    await setSyncRecord(businessId, documentId, {
       xeroInvoiceId,
       status: "synced",
       lastSyncedAt: new Date().toISOString(),
@@ -147,6 +150,7 @@ export async function syncDocumentToXero(documentId: string): Promise<SyncResult
     });
 
     await recordAudit({
+      businessId,
       entityType: "documents",
       entityId: documentId,
       action: "updated",
@@ -157,7 +161,7 @@ export async function syncDocumentToXero(documentId: string): Promise<SyncResult
     return { documentId, ok: true, xeroInvoiceId };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The Xero sync failed.";
-    await setSyncRecord(documentId, {
+    await setSyncRecord(businessId, documentId, {
       xeroInvoiceId: existing?.xeroInvoiceId ?? null,
       status: "error",
       lastSyncedAt: existing?.lastSyncedAt ?? null,
@@ -170,13 +174,13 @@ export async function syncDocumentToXero(documentId: string): Promise<SyncResult
 }
 
 /** Syncs every issued invoice that is unsynced or has changed since its last sync. Resumable. */
-export async function syncPendingInvoices(limit = 50): Promise<SyncResult[]> {
-  const page = await listDocumentsApi({ documentType: "invoice", limit, offset: 0 });
+export async function syncPendingInvoices(businessId: string, limit = 50): Promise<SyncResult[]> {
+  const page = await listDocumentsApi(businessId, { documentType: "invoice", limit, offset: 0 });
   const issued = page.data.filter((d) => d.status !== "draft");
 
   const results: SyncResult[] = [];
   for (const summary of issued) {
-    results.push(await syncDocumentToXero(summary.id));
+    results.push(await syncDocumentToXero(businessId, summary.id));
   }
   return results;
 }

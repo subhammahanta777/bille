@@ -13,6 +13,7 @@ import { and, asc, desc, eq, gte, ilike, isNull, lte, or, sql, type SQL } from "
 
 import { db } from "@/db/client";
 import { clients, expenses, type PaymentMethod } from "@/db/schema";
+import { currentBusinessId } from "@/lib/auth";
 
 import { requireExpenseAccess } from "./access";
 import { EXPENSES_PAGE_SIZE } from "./constants";
@@ -121,9 +122,9 @@ export interface ExpenseListPage {
 }
 
 export async function listExpenses(filters: ExpenseFilters): Promise<ExpenseListPage> {
-  await requireExpenseAccess();
+  const user = await requireExpenseAccess();
 
-  const where = whereOf(filterConditions(filters));
+  const where = and(eq(expenses.businessId, user.businessId), ...filterConditions(filters));
   const offset = (filters.page - 1) * EXPENSES_PAGE_SIZE;
 
   const [rows, [totals]] = await Promise.all([
@@ -146,7 +147,11 @@ export async function listExpenses(filters: ExpenseFilters): Promise<ExpenseList
         receiptCount: receiptCountSql,
       })
       .from(expenses)
-      .leftJoin(clients, eq(clients.id, expenses.clientId))
+      // Scoped on both sides of the join: `expenses.businessId` in `where`
+      // already confines the rows, but a client can only ever have been
+      // created for the same business, so this is belt-and-braces against a
+      // stale cross-tenant clientId ever surfacing another business' name.
+      .leftJoin(clients, and(eq(clients.id, expenses.clientId), eq(clients.businessId, user.businessId)))
       .where(where)
       // Newest first; `createdAt` then `id` keep the order total, so paging
       // never shows or skips a row because two share a date.
@@ -172,8 +177,11 @@ export async function listExpenses(filters: ExpenseFilters): Promise<ExpenseList
 
 /** Whether the ledger is empty at all — an empty *filter* result reads differently. */
 export async function countAllExpenses(): Promise<number> {
-  await requireExpenseAccess();
-  const [row] = await db.select({ total: sql<string>`count(*)::text` }).from(expenses);
+  const user = await requireExpenseAccess();
+  const [row] = await db
+    .select({ total: sql<string>`count(*)::text` })
+    .from(expenses)
+    .where(eq(expenses.businessId, user.businessId));
   return Number(row?.total ?? "0");
 }
 
@@ -212,10 +220,11 @@ export interface ExpenseDetail {
 }
 
 export async function getExpenseById(id: string): Promise<ExpenseDetail | null> {
-  await requireExpenseAccess();
+  const user = await requireExpenseAccess();
 
   const row = await db.query.expenses.findFirst({
-    where: (expense, { eq: matches }) => matches(expense.id, id),
+    where: (expense, { and: both, eq: matches }) =>
+      both(matches(expense.id, id), matches(expense.businessId, user.businessId)),
     with: {
       client: { columns: { id: true, companyName: true } },
       createdBy: { columns: { name: true } },
@@ -275,9 +284,16 @@ export async function getExpenseReceiptForDownload(attachmentId: string): Promis
   mimeType: string;
   byteSize: number;
 } | null> {
+  const businessId = await currentBusinessId();
+  if (!businessId) return null;
+
   const row = await db.query.attachments.findFirst({
     where: (attachment, { and: both, eq: matches, isNotNull }) =>
-      both(matches(attachment.id, attachmentId), isNotNull(attachment.expenseId)),
+      both(
+        matches(attachment.id, attachmentId),
+        isNotNull(attachment.expenseId),
+        matches(attachment.businessId, businessId),
+      ),
     columns: {
       id: true,
       expenseId: true,
@@ -306,7 +322,7 @@ export async function listExpenseCategories(): Promise<{
   categories: ExpenseCategoryCount[];
   uncategorisedCount: number;
 }> {
-  await requireExpenseAccess();
+  const user = await requireExpenseAccess();
 
   const rows = await db
     .select({
@@ -314,6 +330,7 @@ export async function listExpenseCategories(): Promise<{
       count: sql<string>`count(*)::text`,
     })
     .from(expenses)
+    .where(eq(expenses.businessId, user.businessId))
     .groupBy(expenses.category)
     .orderBy(asc(expenses.category));
 
@@ -334,12 +351,12 @@ export async function listExpenseCategories(): Promise<{
 
 /** Active clients, for attributing a rebillable expense. */
 export async function listClientsForExpenses(): Promise<{ id: string; companyName: string }[]> {
-  await requireExpenseAccess();
+  const user = await requireExpenseAccess();
 
   return db
     .select({ id: clients.id, companyName: clients.companyName })
     .from(clients)
-    .where(eq(clients.isArchived, false))
+    .where(and(eq(clients.businessId, user.businessId), eq(clients.isArchived, false)))
     .orderBy(asc(clients.companyName));
 }
 
@@ -398,14 +415,14 @@ async function totalsFor(
 export async function getExpenseTotalsForPeriod(
   options: ExpenseTotalsOptions = {},
 ): Promise<ExpenseTotalsForPeriod> {
-  await requireExpenseAccess();
+  const user = await requireExpenseAccess();
 
   const explicitBounds = options.from !== undefined || options.to !== undefined;
   const period = explicitBounds
     ? { from: options.from ?? null, to: options.to ?? null }
     : resolvePeriod(options.period ?? "this_year", { today: options.today });
 
-  const conditions = periodConditions(period.from, period.to);
+  const conditions = [eq(expenses.businessId, user.businessId), ...periodConditions(period.from, period.to)];
 
   if (options.uncategorised) {
     conditions.push(isNull(expenses.category));
@@ -423,8 +440,8 @@ export async function getExpenseTotalsForPeriod(
 export async function getExpenseTotalsForFilters(
   filters: ExpenseFilters,
 ): Promise<ExpenseTotalsForPeriod> {
-  await requireExpenseAccess();
-  return totalsFor(filterConditions(filters), {
+  const user = await requireExpenseAccess();
+  return totalsFor([eq(expenses.businessId, user.businessId), ...filterConditions(filters)], {
     from: filters.period.from,
     to: filters.period.to,
   });

@@ -65,6 +65,31 @@ const currencyCode = (name = "currency") => text(name);
 const percent = (name: string) => numeric(name, { precision: 9, scale: 4 });
 
 /* -------------------------------------------------------------------------- */
+/* Businesses (tenants)                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One row per tenant. Every other table — except `sessions`, which derives
+ * tenancy from `sessions.userId -> users.businessId`, and the two line-item
+ * child tables, which are reached only via their parent's `documentId` /
+ * `recurringInvoiceId` and inherit its tenancy — carries a `business_id`
+ * foreign key back here.
+ */
+export const businesses = pgTable("businesses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  /** Placeholder for future billing tiers. No billing logic reads this yet. */
+  plan: text("plan").notNull().default("free"),
+  createdAt: createdAt(),
+});
+
+/** FK to the owning tenant. Every multi-tenant table below gets exactly this. */
+const businessId = () =>
+  uuid("business_id")
+    .notNull()
+    .references(() => businesses.id, { onDelete: "cascade" });
+
+/* -------------------------------------------------------------------------- */
 /* Enums                                                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -208,6 +233,7 @@ export const users = pgTable(
   "users",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     email: text("email").notNull(),
     /** bcrypt hash. See `src/db/password.ts` — auth must use the same helpers. */
     hashedPassword: text("hashed_password").notNull(),
@@ -223,6 +249,7 @@ export const users = pgTable(
     // Case-insensitive uniqueness: nobody gets to register Owner@ and owner@.
     uniqueIndex("users_email_unique").on(sql`lower(${t.email})`),
     index("users_role_idx").on(t.role),
+    index("users_business_id_idx").on(t.businessId),
   ],
 );
 
@@ -254,6 +281,7 @@ export const clients = pgTable(
   "clients",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     companyName: text("company_name").notNull(),
     contactPerson: text("contact_person"),
     email: text("email"),
@@ -292,6 +320,7 @@ export const clients = pgTable(
     index("clients_email_idx").on(t.email),
     index("clients_is_archived_idx").on(t.isArchived),
     index("clients_brand_asset_id_idx").on(t.brandAssetId),
+    index("clients_business_id_idx").on(t.businessId),
   ],
 );
 
@@ -303,6 +332,7 @@ export const products = pgTable(
   "products",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     name: text("name").notNull(),
     description: text("description"),
     sku: text("sku"),
@@ -320,6 +350,7 @@ export const products = pgTable(
     index("products_name_idx").on(t.name),
     index("products_is_archived_idx").on(t.isArchived),
     uniqueIndex("products_sku_unique").on(t.sku).where(sql`${t.sku} is not null`),
+    index("products_business_id_idx").on(t.businessId),
   ],
 );
 
@@ -331,6 +362,7 @@ export const brandAssets = pgTable(
   "brand_assets",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     /** Brand profile name — "Acme Ltd", "Acme Studio". */
     name: text("name").notNull(),
     /** Path within the configured upload root, never a public URL. */
@@ -355,8 +387,9 @@ export const brandAssets = pgTable(
   },
   (t) => [
     index("brand_assets_uploaded_by_user_id_idx").on(t.uploadedByUserId),
+    index("brand_assets_business_id_idx").on(t.businessId),
     // At most one account-wide default logo.
-    uniqueIndex("brand_assets_single_default").on(t.isDefault).where(sql`${t.isDefault}`),
+    uniqueIndex("brand_assets_single_default").on(t.businessId, t.isDefault).where(sql`${t.isDefault}`),
   ],
 );
 
@@ -364,6 +397,7 @@ export const themes = pgTable(
   "themes",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     name: text("name").notNull(),
     description: text("description"),
 
@@ -445,13 +479,14 @@ export const themes = pgTable(
   (t) => [
     index("themes_scope_idx").on(t.scope, t.documentType),
     index("themes_brand_asset_id_idx").on(t.brandAssetId),
+    index("themes_business_id_idx").on(t.businessId),
     // One account-wide default...
     uniqueIndex("themes_single_account_default")
-      .on(t.isDefault)
+      .on(t.businessId, t.isDefault)
       .where(sql`${t.isDefault} and ${t.scope} = 'account'`),
     // ...and at most one default per document type.
     uniqueIndex("themes_single_document_type_default")
-      .on(t.documentType)
+      .on(t.businessId, t.documentType)
       .where(sql`${t.isDefault} and ${t.scope} = 'document_type'`),
     // A document-type-scoped theme must say which type it is scoped to.
     check(
@@ -469,6 +504,7 @@ export const documents = pgTable(
   "documents",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     documentType: documentTypeEnum("document_type").notNull(),
     /**
      * Nullable so a draft can be started before a client is chosen. Every
@@ -547,6 +583,7 @@ export const documents = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    index("documents_business_id_idx").on(t.businessId),
     index("documents_client_id_idx").on(t.clientId),
     index("documents_theme_id_idx").on(t.themeId),
     index("documents_brand_asset_id_idx").on(t.brandAssetId),
@@ -612,6 +649,7 @@ export const recurringInvoices = pgTable(
   "recurring_invoices",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     name: text("name").notNull(),
     clientId: uuid("client_id")
       .notNull()
@@ -653,6 +691,7 @@ export const recurringInvoices = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    index("recurring_invoices_business_id_idx").on(t.businessId),
     index("recurring_invoices_client_id_idx").on(t.clientId),
     index("recurring_invoices_theme_id_idx").on(t.themeId),
     index("recurring_invoices_brand_asset_id_idx").on(t.brandAssetId),
@@ -716,6 +755,7 @@ export const payments = pgTable(
   "payments",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     documentId: uuid("document_id")
       .notNull()
       .references(() => documents.id, { onDelete: "cascade" }),
@@ -734,6 +774,7 @@ export const payments = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    index("payments_business_id_idx").on(t.businessId),
     index("payments_document_id_idx").on(t.documentId),
     index("payments_paid_at_idx").on(t.paidAt),
     index("payments_method_idx").on(t.method),
@@ -748,6 +789,7 @@ export const expenses = pgTable(
   "expenses",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     vendor: text("vendor").notNull(),
     description: text("description"),
     expenseDate: date("expense_date", { mode: "string" }).notNull(),
@@ -775,6 +817,7 @@ export const expenses = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    index("expenses_business_id_idx").on(t.businessId),
     index("expenses_expense_date_idx").on(t.expenseDate),
     index("expenses_category_idx").on(t.category),
     index("expenses_client_id_idx").on(t.clientId),
@@ -797,6 +840,7 @@ export const attachments = pgTable(
   "attachments",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     documentId: uuid("document_id").references(() => documents.id, { onDelete: "cascade" }),
     expenseId: uuid("expense_id").references(() => expenses.id, { onDelete: "cascade" }),
 
@@ -817,6 +861,7 @@ export const attachments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("attachments_business_id_idx").on(t.businessId),
     index("attachments_document_id_idx").on(t.documentId, t.sortOrder),
     index("attachments_expense_id_idx").on(t.expenseId),
     index("attachments_uploaded_by_user_id_idx").on(t.uploadedByUserId),
@@ -828,17 +873,16 @@ export const attachments = pgTable(
 );
 
 /* -------------------------------------------------------------------------- */
-/* Settings (single row)                                                      */
+/* Settings (one row per business)                                            */
 /* -------------------------------------------------------------------------- */
-
-/** The one and only settings row's primary key. Import it; do not retype `1`. */
-export const SETTINGS_ROW_ID = 1;
 
 export const settings = pgTable(
   "settings",
   {
-    /** Pinned to 1 by a check constraint — this table holds exactly one row. */
-    id: integer("id").primaryKey().default(SETTINGS_ROW_ID),
+    /** One row per tenant — `business_id` is both the FK and the primary key. */
+    businessId: uuid("business_id")
+      .primaryKey()
+      .references(() => businesses.id, { onDelete: "cascade" }),
 
     /* Business details. */
     businessName: text("business_name").notNull().default(""),
@@ -928,7 +972,6 @@ export const settings = pgTable(
   (t) => [
     index("settings_default_theme_id_idx").on(t.defaultThemeId),
     index("settings_default_brand_asset_id_idx").on(t.defaultBrandAssetId),
-    check("settings_singleton_ck", sql`${t.id} = 1`),
     check(
       "settings_fiscal_year_start_ck",
       sql`${t.fiscalYearStartMonth} between 1 and 12 and ${t.fiscalYearStartDay} between 1 and 31`,
@@ -943,7 +986,7 @@ export const settings = pgTable(
 /**
  * The allocator behind document numbers.
  *
- * One row per (document type, period bucket). Allocation is a single
+ * One row per (business, document type, period bucket). Allocation is a single
  * `INSERT ... ON CONFLICT DO UPDATE SET last_value = last_value + 1 RETURNING`
  * statement, which takes a row lock and is therefore free of both gaps and
  * duplicates under concurrency. The unique index below is what makes that
@@ -956,6 +999,7 @@ export const numberingSequences = pgTable(
   "numbering_sequences",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     documentType: documentTypeEnum("document_type").notNull(),
     periodKey: text("period_key").notNull(),
     lastValue: integer("last_value").notNull().default(0),
@@ -963,7 +1007,12 @@ export const numberingSequences = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("numbering_sequences_type_period_unique").on(t.documentType, t.periodKey),
+    // Unique per tenant, not globally: two businesses can both be on "INV-001".
+    uniqueIndex("numbering_sequences_business_type_period_unique").on(
+      t.businessId,
+      t.documentType,
+      t.periodKey,
+    ),
     check("numbering_sequences_last_value_ck", sql`${t.lastValue} >= 0`),
   ],
 );
@@ -976,9 +1025,10 @@ export const auditLog = pgTable(
   "audit_log",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
     /** Table name: "documents", "clients", "settings", ... */
     entityType: text("entity_type").notNull(),
-    /** Text, not uuid, because `settings` is keyed by an integer. */
+    /** Text rather than uuid: kept loose so any future non-uuid-keyed table stays representable. */
     entityId: text("entity_id"),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     action: auditActionEnum("action").notNull(),
@@ -992,6 +1042,7 @@ export const auditLog = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    index("audit_log_business_id_idx").on(t.businessId),
     index("audit_log_entity_idx").on(t.entityType, t.entityId),
     index("audit_log_user_id_idx").on(t.userId),
     index("audit_log_created_at_idx").on(t.createdAt),
@@ -1003,6 +1054,8 @@ export const auditLog = pgTable(
 /* Inferred row types                                                         */
 /* -------------------------------------------------------------------------- */
 
+export type Business = typeof businesses.$inferSelect;
+export type NewBusiness = typeof businesses.$inferInsert;
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 export type Session = typeof sessions.$inferSelect;
@@ -1054,7 +1107,24 @@ export const OPEN_INVOICE_STATUSES: readonly DocumentStatus[] = ["sent", "unpaid
 /* Relations — powers `db.query.*` with `with: { ... }`                       */
 /* -------------------------------------------------------------------------- */
 
-export const usersRelations = relations(users, ({ many }) => ({
+export const businessesRelations = relations(businesses, ({ many, one }) => ({
+  users: many(users),
+  clients: many(clients),
+  products: many(products),
+  brandAssets: many(brandAssets),
+  themes: many(themes),
+  documents: many(documents),
+  recurringInvoices: many(recurringInvoices),
+  payments: many(payments),
+  expenses: many(expenses),
+  attachments: many(attachments),
+  numberingSequences: many(numberingSequences),
+  auditEntries: many(auditLog),
+  settings: one(settings, { fields: [businesses.id], references: [settings.businessId] }),
+}));
+
+export const usersRelations = relations(users, ({ one, many }) => ({
+  business: one(businesses, { fields: [users.businessId], references: [businesses.id] }),
   sessions: many(sessions),
   documents: many(documents),
   payments: many(payments),
@@ -1067,6 +1137,7 @@ export const sessionsRelations = relations(sessions, ({ one }) => ({
 }));
 
 export const clientsRelations = relations(clients, ({ one, many }) => ({
+  business: one(businesses, { fields: [clients.businessId], references: [businesses.id] }),
   brandAsset: one(brandAssets, {
     fields: [clients.brandAssetId],
     references: [brandAssets.id],
@@ -1076,12 +1147,14 @@ export const clientsRelations = relations(clients, ({ one, many }) => ({
   expenses: many(expenses),
 }));
 
-export const productsRelations = relations(products, ({ many }) => ({
+export const productsRelations = relations(products, ({ one, many }) => ({
+  business: one(businesses, { fields: [products.businessId], references: [businesses.id] }),
   lineItems: many(documentLineItems),
   recurringLineItems: many(recurringInvoiceLineItems),
 }));
 
 export const brandAssetsRelations = relations(brandAssets, ({ one, many }) => ({
+  business: one(businesses, { fields: [brandAssets.businessId], references: [businesses.id] }),
   uploadedBy: one(users, {
     fields: [brandAssets.uploadedByUserId],
     references: [users.id],
@@ -1091,6 +1164,7 @@ export const brandAssetsRelations = relations(brandAssets, ({ one, many }) => ({
 }));
 
 export const themesRelations = relations(themes, ({ one, many }) => ({
+  business: one(businesses, { fields: [themes.businessId], references: [businesses.id] }),
   brandAsset: one(brandAssets, {
     fields: [themes.brandAssetId],
     references: [brandAssets.id],
@@ -1099,6 +1173,7 @@ export const themesRelations = relations(themes, ({ one, many }) => ({
 }));
 
 export const documentsRelations = relations(documents, ({ one, many }) => ({
+  business: one(businesses, { fields: [documents.businessId], references: [businesses.id] }),
   client: one(clients, { fields: [documents.clientId], references: [clients.id] }),
   theme: one(themes, { fields: [documents.themeId], references: [themes.id] }),
   brandAsset: one(brandAssets, {
@@ -1137,6 +1212,10 @@ export const documentLineItemsRelations = relations(documentLineItems, ({ one })
 }));
 
 export const recurringInvoicesRelations = relations(recurringInvoices, ({ one, many }) => ({
+  business: one(businesses, {
+    fields: [recurringInvoices.businessId],
+    references: [businesses.id],
+  }),
   client: one(clients, {
     fields: [recurringInvoices.clientId],
     references: [clients.id],
@@ -1170,6 +1249,7 @@ export const recurringInvoiceLineItemsRelations = relations(
 );
 
 export const paymentsRelations = relations(payments, ({ one }) => ({
+  business: one(businesses, { fields: [payments.businessId], references: [businesses.id] }),
   document: one(documents, { fields: [payments.documentId], references: [documents.id] }),
   recordedBy: one(users, {
     fields: [payments.recordedByUserId],
@@ -1178,6 +1258,7 @@ export const paymentsRelations = relations(payments, ({ one }) => ({
 }));
 
 export const expensesRelations = relations(expenses, ({ one, many }) => ({
+  business: one(businesses, { fields: [expenses.businessId], references: [businesses.id] }),
   client: one(clients, { fields: [expenses.clientId], references: [clients.id] }),
   createdBy: one(users, {
     fields: [expenses.createdByUserId],
@@ -1187,6 +1268,7 @@ export const expensesRelations = relations(expenses, ({ one, many }) => ({
 }));
 
 export const attachmentsRelations = relations(attachments, ({ one }) => ({
+  business: one(businesses, { fields: [attachments.businessId], references: [businesses.id] }),
   document: one(documents, {
     fields: [attachments.documentId],
     references: [documents.id],
@@ -1199,6 +1281,7 @@ export const attachmentsRelations = relations(attachments, ({ one }) => ({
 }));
 
 export const settingsRelations = relations(settings, ({ one }) => ({
+  business: one(businesses, { fields: [settings.businessId], references: [businesses.id] }),
   defaultTheme: one(themes, {
     fields: [settings.defaultThemeId],
     references: [themes.id],
@@ -1210,5 +1293,6 @@ export const settingsRelations = relations(settings, ({ one }) => ({
 }));
 
 export const auditLogRelations = relations(auditLog, ({ one }) => ({
+  business: one(businesses, { fields: [auditLog.businessId], references: [businesses.id] }),
   user: one(users, { fields: [auditLog.userId], references: [users.id] }),
 }));

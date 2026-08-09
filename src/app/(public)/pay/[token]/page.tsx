@@ -29,7 +29,7 @@ export default async function PublicDocumentPage({ params }: PageProps<"/pay/[to
   const { view } = access.model;
   const typeMeta = DOCUMENT_TYPE_META[view.documentType];
   const html = await renderDocumentHtml(access.model);
-  const paymentOptions = await getPublicPaymentOptions();
+  const paymentOptions = await getPublicPaymentOptions(access.businessId);
 
   const billable = typeMeta.billable;
   const owesMoney = billable && view.totals.balanceDue.amount > 0;

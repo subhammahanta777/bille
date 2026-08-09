@@ -31,8 +31,8 @@ export default async function EmailSettingsPage() {
 
   const [settings, stored, config, canManage] = await Promise.all([
     getSettings(),
-    readStoredSmtpConfig(),
-    resolveConfig(),
+    readStoredSmtpConfig(user.businessId),
+    resolveConfig(user.businessId),
     currentUserCan("manage_settings"),
   ]);
 

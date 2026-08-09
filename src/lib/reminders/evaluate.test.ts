@@ -57,13 +57,14 @@ const SETTINGS_ROW = {
 };
 
 const TODAY = "2026-08-09"; // 3 days after the due date above
+const BUSINESS_ID = "22222222-2222-2222-2222-222222222222";
 
 describe("evaluateReminders", () => {
   it("does nothing when reminders are disabled", async () => {
     state.readSettingsRow.mockResolvedValue({ ...SETTINGS_ROW, remindersEnabled: false });
     const { evaluateReminders } = await import("./evaluate");
 
-    const result = await evaluateReminders(TODAY);
+    const result = await evaluateReminders(BUSINESS_ID, TODAY);
 
     expect(result).toEqual({ candidates: 0, sent: 0, alreadySent: 0 });
     expect(state.listReminderCandidates).not.toHaveBeenCalled();
@@ -76,7 +77,7 @@ describe("evaluateReminders", () => {
     });
     const { evaluateReminders } = await import("./evaluate");
 
-    const result = await evaluateReminders(TODAY);
+    const result = await evaluateReminders(BUSINESS_ID, TODAY);
 
     expect(result).toEqual({ candidates: 0, sent: 0, alreadySent: 0 });
   });
@@ -88,7 +89,7 @@ describe("evaluateReminders", () => {
     state.queueEmail.mockResolvedValue({ status: "queued", jobId: "1", error: null });
 
     const { evaluateReminders } = await import("./evaluate");
-    const result = await evaluateReminders(TODAY);
+    const result = await evaluateReminders(BUSINESS_ID, TODAY);
 
     // diffDays = daysBetween(2026-08-06, 2026-08-09) = 3.
     // Rule -3 (3 >= -3) fires. Rule 7 (3 >= 7 is false) does not. Rule 1 is disabled.
@@ -102,7 +103,7 @@ describe("evaluateReminders", () => {
         daysOverdue: 3,
         message: "Hi Jamie Rowe, INV-26-001 for £1,200.00 was due 6 Aug 2026.",
       }),
-      { entityType: "documents", entityId: CANDIDATE.id },
+      { businessId: BUSINESS_ID, entityType: "documents", entityId: CANDIDATE.id },
     );
     expect(state.recordReminderSent).toHaveBeenCalledWith(
       expect.objectContaining({ documentId: CANDIDATE.id, rule: { offsetDays: -3, enabled: true }, actorId: null }),
@@ -117,7 +118,7 @@ describe("evaluateReminders", () => {
     state.reminderAlreadySent.mockResolvedValue(true);
 
     const { evaluateReminders } = await import("./evaluate");
-    const result = await evaluateReminders(TODAY);
+    const result = await evaluateReminders(BUSINESS_ID, TODAY);
 
     expect(result).toEqual({ candidates: 1, sent: 0, alreadySent: 1 });
     expect(state.queueEmail).not.toHaveBeenCalled();
@@ -133,7 +134,7 @@ describe("evaluateReminders", () => {
     state.queueEmail.mockResolvedValue({ status: "queued", jobId: "1", error: null });
 
     const { evaluateReminders } = await import("./evaluate");
-    const result = await evaluateReminders("2026-08-26");
+    const result = await evaluateReminders(BUSINESS_ID, "2026-08-26");
 
     expect(result).toEqual({ candidates: 1, sent: 2, alreadySent: 0 });
     expect(state.queueEmail).toHaveBeenCalledTimes(2);

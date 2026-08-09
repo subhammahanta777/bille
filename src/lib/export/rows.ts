@@ -4,8 +4,8 @@ import "server-only";
  * The reads behind every export: one paged, ordered cursor per dataset in
  * `datasets.ts`.
  *
- * Two rules run through the whole module, and every exported generator
- * follows both:
+ * Three rules run through the whole module, and every exported generator
+ * follows all three:
  *
  * **RBAC at the data layer, before the first row.** `requirePermission
  * ("export_data")` is the *first* thing each generator does, ahead of any
@@ -16,6 +16,14 @@ import "server-only";
  * route fails exactly the way the missing button on the export screen implies
  * it should. `rows.test.ts` proves the ordering: when the guard rejects, the
  * database is never touched.
+ *
+ * **Tenant scoping on every query, not just the guard.** An export is
+ * bulk-by-definition — the one place in the app where "forgot a `WHERE
+ * business_id = ...`" leaks every other tenant's data in one file, not one
+ * row. `requireExportAccess()` hands back the caller's `businessId` and every
+ * generator below filters on it directly, or (for `document_line_items` and
+ * `recurring_invoice_line_items`, which carry no `business_id` of their own)
+ * by joining to the parent row and filtering on *its* `business_id`.
  *
  * **Bounded memory, not a bounded dataset.** Every generator pages through its
  * table with `LIMIT`/`OFFSET` in fixed-size batches rather than selecting the
@@ -88,9 +96,14 @@ async function* paginate<Row, Out>(
  * The one guard every generator below opens with. Exported so a route handler
  * can await it directly — before building a `Response` — and turn a denial
  * into a clean 403 instead of a stream that starts, then throws mid-body.
+ *
+ * Returns the caller's `businessId` so every generator can scope its own
+ * queries to it — an export is bulk-by-definition, so the tenant filter has
+ * to be on every single query below, not just the permission gate.
  */
-export async function requireExportAccess(): Promise<void> {
-  await requirePermission("export_data");
+export async function requireExportAccess(): Promise<string> {
+  const user = await requirePermission("export_data");
+  return user.businessId;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -98,12 +111,13 @@ export async function requireExportAccess(): Promise<void> {
 /* -------------------------------------------------------------------------- */
 
 export async function* clientRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
         .select()
         .from(clients)
+        .where(eq(clients.businessId, businessId))
         .orderBy(asc(clients.createdAt), asc(clients.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -112,12 +126,13 @@ export async function* clientRows(): AsyncGenerator<CsvRecord> {
 }
 
 export async function* productRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
         .select()
         .from(products)
+        .where(eq(products.businessId, businessId))
         .orderBy(asc(products.createdAt), asc(products.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -143,7 +158,7 @@ const paidAmountSql = sql<number | string>`(
 )`;
 
 export async function* documentRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
@@ -154,6 +169,7 @@ export async function* documentRows(): AsyncGenerator<CsvRecord> {
         })
         .from(documents)
         .leftJoin(clients, eq(clients.id, documents.clientId))
+        .where(eq(documents.businessId, businessId))
         .orderBy(asc(documents.createdAt), asc(documents.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -171,7 +187,7 @@ export async function* documentRows(): AsyncGenerator<CsvRecord> {
 /* -------------------------------------------------------------------------- */
 
 export async function* lineItemRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
@@ -181,7 +197,8 @@ export async function* lineItemRows(): AsyncGenerator<CsvRecord> {
           documentType: documents.documentType,
         })
         .from(documentLineItems)
-        .leftJoin(documents, eq(documents.id, documentLineItems.documentId))
+        .innerJoin(documents, eq(documents.id, documentLineItems.documentId))
+        .where(eq(documents.businessId, businessId))
         .orderBy(asc(documentLineItems.createdAt), asc(documentLineItems.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -199,7 +216,7 @@ export async function* lineItemRows(): AsyncGenerator<CsvRecord> {
 /* -------------------------------------------------------------------------- */
 
 export async function* paymentRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
@@ -211,6 +228,7 @@ export async function* paymentRows(): AsyncGenerator<CsvRecord> {
         .from(payments)
         .leftJoin(documents, eq(documents.id, payments.documentId))
         .leftJoin(clients, eq(clients.id, documents.clientId))
+        .where(eq(payments.businessId, businessId))
         .orderBy(asc(payments.createdAt), asc(payments.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -228,7 +246,7 @@ export async function* paymentRows(): AsyncGenerator<CsvRecord> {
 /* -------------------------------------------------------------------------- */
 
 export async function* expenseRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
@@ -238,6 +256,7 @@ export async function* expenseRows(): AsyncGenerator<CsvRecord> {
         })
         .from(expenses)
         .leftJoin(clients, eq(clients.id, expenses.clientId))
+        .where(eq(expenses.businessId, businessId))
         .orderBy(asc(expenses.createdAt), asc(expenses.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -289,12 +308,13 @@ function themeConfiguration(row: typeof themes.$inferSelect): Record<string, unk
 }
 
 export async function* themeRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
         .select()
         .from(themes)
+        .where(eq(themes.businessId, businessId))
         .orderBy(asc(themes.createdAt), asc(themes.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -303,12 +323,13 @@ export async function* themeRows(): AsyncGenerator<CsvRecord> {
 }
 
 export async function* brandAssetRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
         .select()
         .from(brandAssets)
+        .where(eq(brandAssets.businessId, businessId))
         .orderBy(asc(brandAssets.createdAt), asc(brandAssets.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -321,12 +342,13 @@ export async function* brandAssetRows(): AsyncGenerator<CsvRecord> {
 /* -------------------------------------------------------------------------- */
 
 export async function* attachmentRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
         .select()
         .from(attachments)
+        .where(eq(attachments.businessId, businessId))
         .orderBy(asc(attachments.createdAt), asc(attachments.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -339,7 +361,7 @@ export async function* attachmentRows(): AsyncGenerator<CsvRecord> {
 /* -------------------------------------------------------------------------- */
 
 export async function* recurringRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
@@ -349,6 +371,7 @@ export async function* recurringRows(): AsyncGenerator<CsvRecord> {
         })
         .from(recurringInvoices)
         .leftJoin(clients, eq(clients.id, recurringInvoices.clientId))
+        .where(eq(recurringInvoices.businessId, businessId))
         .orderBy(asc(recurringInvoices.createdAt), asc(recurringInvoices.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -356,17 +379,23 @@ export async function* recurringRows(): AsyncGenerator<CsvRecord> {
   );
 }
 
+/** `recurring_invoice_line_items` has no `business_id` of its own — scoped via its parent. */
 export async function* recurringLineRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
-        .select()
+        .select({ line: recurringInvoiceLineItems })
         .from(recurringInvoiceLineItems)
+        .innerJoin(
+          recurringInvoices,
+          eq(recurringInvoices.id, recurringInvoiceLineItems.recurringInvoiceId),
+        )
+        .where(eq(recurringInvoices.businessId, businessId))
         .orderBy(asc(recurringInvoiceLineItems.createdAt), asc(recurringInvoiceLineItems.id))
         .limit(BATCH_SIZE)
         .offset(offset),
-    mapRecurringLineRow,
+    (row) => mapRecurringLineRow(row.line),
   );
 }
 
@@ -375,12 +404,13 @@ export async function* recurringLineRows(): AsyncGenerator<CsvRecord> {
 /* -------------------------------------------------------------------------- */
 
 export async function* numberingRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
         .select()
         .from(numberingSequences)
+        .where(eq(numberingSequences.businessId, businessId))
         .orderBy(asc(numberingSequences.createdAt), asc(numberingSequences.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -390,12 +420,13 @@ export async function* numberingRows(): AsyncGenerator<CsvRecord> {
 
 /** Never includes `hashed_password` — `mapUserRow` does not read it. */
 export async function* userRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
         .select()
         .from(users)
+        .where(eq(users.businessId, businessId))
         .orderBy(asc(users.createdAt), asc(users.id))
         .limit(BATCH_SIZE)
         .offset(offset),
@@ -404,7 +435,7 @@ export async function* userRows(): AsyncGenerator<CsvRecord> {
 }
 
 export async function* auditRows(): AsyncGenerator<CsvRecord> {
-  await requireExportAccess();
+  const businessId = await requireExportAccess();
   yield* paginate(
     (offset) =>
       db
@@ -414,6 +445,7 @@ export async function* auditRows(): AsyncGenerator<CsvRecord> {
         })
         .from(auditLog)
         .leftJoin(users, eq(users.id, auditLog.userId))
+        .where(eq(auditLog.businessId, businessId))
         .orderBy(asc(auditLog.createdAt), asc(auditLog.id))
         .limit(BATCH_SIZE)
         .offset(offset),

@@ -17,6 +17,8 @@ import "server-only";
  * — so a denied caller gets nothing, not a truncated stream.
  */
 
+import { eq } from "drizzle-orm";
+
 import { db } from "@/db/client";
 import { attachments, brandAssets } from "@/db/schema";
 import { requirePermission } from "@/lib/auth/rbac";
@@ -43,8 +45,11 @@ async function* datasetEntries(): AsyncGenerator<ZipEntryInput> {
 }
 
 /** Missing files are skipped, not fatal — an orphaned row must not sink the whole backup. */
-async function* brandAssetEntries(): AsyncGenerator<ZipEntryInput> {
-  const rows = await db.select({ storagePath: brandAssets.storagePath }).from(brandAssets);
+async function* brandAssetEntries(businessId: string): AsyncGenerator<ZipEntryInput> {
+  const rows = await db
+    .select({ storagePath: brandAssets.storagePath })
+    .from(brandAssets)
+    .where(eq(brandAssets.businessId, businessId));
   for (const row of rows) {
     const bytes = await readBrandFile(row.storagePath);
     if (!bytes) continue;
@@ -52,8 +57,11 @@ async function* brandAssetEntries(): AsyncGenerator<ZipEntryInput> {
   }
 }
 
-async function* attachmentEntries(): AsyncGenerator<ZipEntryInput> {
-  const rows = await db.select({ storagePath: attachments.storagePath }).from(attachments);
+async function* attachmentEntries(businessId: string): AsyncGenerator<ZipEntryInput> {
+  const rows = await db
+    .select({ storagePath: attachments.storagePath })
+    .from(attachments)
+    .where(eq(attachments.businessId, businessId));
   for (const row of rows) {
     try {
       const bytes = await readReceiptFile(row.storagePath);
@@ -76,21 +84,24 @@ function manifestEntry(generatedAt: Date): ZipEntryInput {
   return textEntry("manifest.json", JSON.stringify(manifest, null, 2));
 }
 
-async function* backupEntries(generatedAt: Date): AsyncGenerator<ZipEntryInput> {
+async function* backupEntries(generatedAt: Date, businessId: string): AsyncGenerator<ZipEntryInput> {
   yield manifestEntry(generatedAt);
   yield textEntry("SCHEMA.md", buildSchemaMarkdown(generatedAt));
   yield* datasetEntries();
-  yield* brandAssetEntries();
-  yield* attachmentEntries();
+  yield* brandAssetEntries(businessId);
+  yield* attachmentEntries(businessId);
 }
 
 /**
  * The archive, as a stream of `Buffer` chunks ready to hand to a `Response`
- * body. Guarded on `export_data` before any entry is produced.
+ * body. Guarded on `export_data` before any entry is produced. `datasetEntries`
+ * scopes itself per-dataset through `EXPORT_ROW_SOURCES` (see `rows.ts`); the
+ * asset entries here are scoped on the caller's own `businessId` for the same
+ * reason.
  */
 export async function createBackupArchive(): Promise<AsyncGenerator<Buffer>> {
-  await requirePermission("export_data");
-  return zipStream(backupEntries(new Date()));
+  const user = await requirePermission("export_data");
+  return zipStream(backupEntries(new Date(), user.businessId));
 }
 
 /** `bille-backup-2026-04-14.zip` — stable, sortable, unambiguous. */

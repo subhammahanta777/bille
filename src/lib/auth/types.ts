@@ -14,6 +14,8 @@ import type { UserPermissions, UserRole } from "@/db/schema";
  */
 export interface AuthUser {
   id: string;
+  /** The tenant this user belongs to. Every business-data query must scope by it. */
+  businessId: string;
   email: string;
   name: string;
   role: UserRole;

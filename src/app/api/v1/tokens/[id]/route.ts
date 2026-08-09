@@ -9,15 +9,16 @@ export async function DELETE(
   _request: Request,
   context: RouteContext<"/api/v1/tokens/[id]">,
 ): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
   }
 
   const { id } = await context.params;
-  const revoked = await revokeApiToken(id);
+  const revoked = await revokeApiToken(id, user.businessId);
   if (!revoked) return notFound("That token could not be found.");
   return new Response(null, { status: 204 });
 }

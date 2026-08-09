@@ -27,8 +27,8 @@ interface StoredFile {
   updatedAt: string;
 }
 
-export async function readXeroCredentials(): Promise<XeroCredentials | null> {
-  const stored = await readJsonFile<StoredFile>(xeroCredentialsPath());
+export async function readXeroCredentials(businessId: string): Promise<XeroCredentials | null> {
+  const stored = await readJsonFile<StoredFile>(xeroCredentialsPath(businessId));
   if (!stored) return null;
   return {
     clientId: stored.clientId,
@@ -36,19 +36,22 @@ export async function readXeroCredentials(): Promise<XeroCredentials | null> {
   };
 }
 
-export async function writeXeroCredentials(input: XeroCredentials): Promise<{ encrypted: boolean }> {
+export async function writeXeroCredentials(
+  businessId: string,
+  input: XeroCredentials,
+): Promise<{ encrypted: boolean }> {
   const sealed = sealSecret(input.clientSecret);
   const file: StoredFile = {
     clientId: input.clientId.trim(),
     clientSecret: sealed.value,
     updatedAt: new Date().toISOString(),
   };
-  await writeJsonFile(xeroCredentialsPath(), file);
+  await writeJsonFile(xeroCredentialsPath(businessId), file);
   return { encrypted: sealed.encrypted };
 }
 
-export async function clearXeroCredentials(): Promise<void> {
-  await deleteJsonFile(xeroCredentialsPath());
+export async function clearXeroCredentials(businessId: string): Promise<void> {
+  await deleteJsonFile(xeroCredentialsPath(businessId));
 }
 
 export { encryptionAvailable as xeroEncryptionAvailable };

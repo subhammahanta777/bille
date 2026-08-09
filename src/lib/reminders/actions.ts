@@ -8,11 +8,11 @@
  */
 
 import { refresh } from "next/cache";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db/client";
-import { clients, documents, settings, SETTINGS_ROW_ID } from "@/db/schema";
+import { clients, documents, settings } from "@/db/schema";
 import { isAuthorizationError, requirePermission } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
 // `sendEmail`, not `queueEmail` — deliberately. `@/lib/email/queue` contains a
@@ -54,61 +54,61 @@ export async function saveReminderSettingsAction(
   formData: FormData,
 ): Promise<ReminderFormState> {
   try {
-    await requirePermission("manage_settings");
+    const user = await requirePermission("manage_settings");
+
+    const [existing] = await db.select().from(settings).where(eq(settings.businessId, user.businessId)).limit(1);
+
+    let rules: unknown = [];
+    const rulesRaw = formData.get("rulesJson");
+    if (typeof rulesRaw === "string" && rulesRaw.trim() !== "") {
+      try {
+        rules = JSON.parse(rulesRaw);
+      } catch {
+        return { status: "error", message: "The reminder rules could not be read. Try again." };
+      }
+    }
+
+    const parsed = reminderSettingsSchema.safeParse({
+      remindersEnabled: formData.get("remindersEnabled") === "on",
+      rules,
+      reminderSubjectTemplate: formData.get("reminderSubjectTemplate") ?? "",
+      reminderBodyTemplate: formData.get("reminderBodyTemplate") ?? "",
+    });
+
+    if (!parsed.success) {
+      return {
+        status: "error",
+        message: "Check the highlighted fields.",
+        fieldErrors: fieldErrorsFrom(parsed.error),
+      };
+    }
+
+    const values = {
+      remindersEnabled: parsed.data.remindersEnabled,
+      reminderRules: parsed.data.rules,
+      reminderSubjectTemplate: parsed.data.reminderSubjectTemplate || null,
+      reminderBodyTemplate: parsed.data.reminderBodyTemplate || null,
+    };
+
+    await db
+      .insert(settings)
+      .values({ businessId: user.businessId, ...values })
+      .onConflictDoUpdate({ target: settings.businessId, set: { ...values, updatedAt: new Date() } });
+
+    await recordAudit({
+      businessId: user.businessId,
+      entityType: "settings",
+      entityId: user.businessId,
+      action: existing ? "updated" : "created",
+      summary: "Payment reminder settings updated.",
+    });
+
+    refresh();
+    return { status: "success", message: "Reminder settings saved." };
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
   }
-
-  let rules: unknown = [];
-  const rulesRaw = formData.get("rulesJson");
-  if (typeof rulesRaw === "string" && rulesRaw.trim() !== "") {
-    try {
-      rules = JSON.parse(rulesRaw);
-    } catch {
-      return { status: "error", message: "The reminder rules could not be read. Try again." };
-    }
-  }
-
-  const parsed = reminderSettingsSchema.safeParse({
-    remindersEnabled: formData.get("remindersEnabled") === "on",
-    rules,
-    reminderSubjectTemplate: formData.get("reminderSubjectTemplate") ?? "",
-    reminderBodyTemplate: formData.get("reminderBodyTemplate") ?? "",
-  });
-
-  if (!parsed.success) {
-    return {
-      status: "error",
-      message: "Check the highlighted fields.",
-      fieldErrors: fieldErrorsFrom(parsed.error),
-    };
-  }
-
-  const [existing] = await db.select().from(settings).where(eq(settings.id, SETTINGS_ROW_ID)).limit(1);
-
-  const values = {
-    remindersEnabled: parsed.data.remindersEnabled,
-    reminderRules: parsed.data.rules,
-    reminderSubjectTemplate: parsed.data.reminderSubjectTemplate || null,
-    reminderBodyTemplate: parsed.data.reminderBodyTemplate || null,
-  };
-
-  await db
-    .insert(settings)
-    .values({ id: SETTINGS_ROW_ID, ...values })
-    .onConflictDoUpdate({ target: settings.id, set: { ...values, updatedAt: new Date() } });
-
-  await recordAudit({
-    entityType: "settings",
-    entityId: String(SETTINGS_ROW_ID),
-    action: existing ? "updated" : "created",
-    summary: "Payment reminder settings updated.",
-  });
-
-  refresh();
-
-  return { status: "success", message: "Reminder settings saved." };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -147,7 +147,7 @@ export async function sendReminderNowAction(
     })
     .from(documents)
     .innerJoin(clients, eq(clients.id, documents.clientId))
-    .where(eq(documents.id, documentId))
+    .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)))
     .limit(1);
 
   if (!row) return { status: "error", message: "That invoice could not be found." };
@@ -200,7 +200,7 @@ export async function sendReminderNowAction(
       paymentInstructions: settingsRow?.paymentInstructions ?? undefined,
       locale,
     },
-    { entityType: "documents", entityId: row.id, actorId: user.id },
+    { businessId: user.businessId, entityType: "documents", entityId: row.id, actorId: user.id },
   );
 
   if (result.status === "failed") {
@@ -208,6 +208,7 @@ export async function sendReminderNowAction(
   }
 
   await recordReminderSent({
+    businessId: user.businessId,
     documentId: row.id,
     rule: null,
     summary: `Payment reminder sent manually to ${row.clientEmail} for ${row.number ?? row.id}.`,

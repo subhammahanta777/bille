@@ -42,8 +42,8 @@ export function generateOAuthState(): string {
 }
 
 /** The URL to send the owner's browser to for Xero's consent screen. */
-export async function buildXeroAuthorizeUrl(state: string): Promise<string> {
-  const credentials = await readXeroCredentials();
+export async function buildXeroAuthorizeUrl(businessId: string, state: string): Promise<string> {
+  const credentials = await readXeroCredentials(businessId);
   if (!credentials) {
     throw new XeroOAuthError("Xero is not configured yet — save a Client ID and Client Secret first.");
   }
@@ -60,8 +60,12 @@ export async function buildXeroAuthorizeUrl(state: string): Promise<string> {
  * persists both. `callbackUrl` is the full URL the browser landed on
  * (including the `code`/`state` query string).
  */
-export async function completeXeroOAuth(callbackUrl: string, expectedState: string): Promise<void> {
-  const credentials = await readXeroCredentials();
+export async function completeXeroOAuth(
+  businessId: string,
+  callbackUrl: string,
+  expectedState: string,
+): Promise<void> {
+  const credentials = await readXeroCredentials(businessId);
   if (!credentials) {
     throw new XeroOAuthError("Xero is not configured — save a Client ID and Client Secret first.");
   }
@@ -78,7 +82,7 @@ export async function completeXeroOAuth(callbackUrl: string, expectedState: stri
     );
   }
 
-  await writeXeroTokenSet({
+  await writeXeroTokenSet(businessId, {
     accessToken: tokenSet.access_token!,
     refreshToken: tokenSet.refresh_token!,
     expiresAt: tokenSet.expires_at ?? Math.floor(Date.now() / 1000) + 1800,

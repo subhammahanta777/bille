@@ -13,14 +13,20 @@ import "server-only";
  * Server Action gated on its own permission, or a scheduled job), not a
  * user-facing read, so skipping the gate here does not leak anything a settings
  * page would not already show a signed-in user.
+ *
+ * `businessId` is required, not resolved from a session, for the same reason:
+ * a worker job has no session to resolve it from, and the caller that
+ * authorised the send (a Server Action, a queued job payload) already knows
+ * which business it is sending for — see the `businessId` field on
+ * `SendEmailOptions`.
  */
 
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
-import { settings, SETTINGS_ROW_ID, type Settings } from "@/db/schema";
+import { settings, type Settings } from "@/db/schema";
 
-export async function readSettingsRow(): Promise<Settings | null> {
-  const [row] = await db.select().from(settings).where(eq(settings.id, SETTINGS_ROW_ID)).limit(1);
+export async function readSettingsRow(businessId: string): Promise<Settings | null> {
+  const [row] = await db.select().from(settings).where(eq(settings.businessId, businessId)).limit(1);
   return row ?? null;
 }

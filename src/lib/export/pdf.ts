@@ -18,7 +18,7 @@ import "server-only";
  * `rows.ts` and `backup.ts` are what `export_data` gates.
  */
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { createElement } from "react";
 
 import { db } from "@/db/client";
@@ -47,13 +47,17 @@ const SETTINGS_FALLBACK = { businessName: "", defaultLocale: "en-GB" } as const;
 /**
  * Everything the render model needs, in one round trip beyond what
  * `getSettings` and `resolveBranding` already fetch.
+ *
+ * Scoped to `businessId` in the query itself, not fetched-then-checked — a
+ * document id from another tenant must come back exactly like a nonexistent
+ * one, and filtering here means it never does.
  */
-async function loadDocument(documentId: string) {
+async function loadDocument(documentId: string, businessId: string) {
   const [row] = await db
     .select({ document: documents, client: clients })
     .from(documents)
     .leftJoin(clients, eq(clients.id, documents.clientId))
-    .where(eq(documents.id, documentId))
+    .where(and(eq(documents.id, documentId), eq(documents.businessId, businessId)))
     .limit(1);
   if (!row) return null;
 
@@ -98,11 +102,11 @@ function buildSignature(createdByName: string | null): RenderSignature | null {
 export async function buildDocumentRenderModel(
   documentId: string,
 ): Promise<DocumentRenderModel | null> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
   if (!isUuid(documentId)) return null;
 
   const [loaded, settings, branding] = await Promise.all([
-    loadDocument(documentId),
+    loadDocument(documentId, user.businessId),
     getSettings(),
     resolveBranding({ documentId }),
   ]);

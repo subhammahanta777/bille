@@ -33,6 +33,7 @@ import {
   type PaymentMethod,
   type StoredTaxBreakdownRow,
 } from "@/db/schema";
+import { currentBusinessId } from "@/lib/auth/session";
 import { requirePermission } from "@/lib/auth/rbac";
 import { add, money, subtract, zero, type Money } from "@/lib/money/money";
 
@@ -94,6 +95,9 @@ function searchCondition(search: string): SQL | undefined {
  * cron job, so a self-hosted install with no scheduler still shows the truth.
  */
 export async function syncOverdueStatuses(): Promise<number> {
+  const businessId = await currentBusinessId();
+  if (!businessId) return 0;
+
   const today = todayIso();
 
   const promoted = await db
@@ -101,6 +105,7 @@ export async function syncOverdueStatuses(): Promise<number> {
     .set({ status: "overdue", updatedAt: new Date() })
     .where(
       and(
+        eq(documents.businessId, businessId),
         inArray(documents.status, ["sent", "unpaid"]),
         isNotNull(documents.dueDate),
         sql`${documents.dueDate} < ${today}`,
@@ -117,6 +122,7 @@ export async function syncOverdueStatuses(): Promise<number> {
     .set({ status: "unpaid", updatedAt: new Date() })
     .where(
       and(
+        eq(documents.businessId, businessId),
         eq(documents.status, "overdue"),
         or(sql`${documents.dueDate} >= ${today}`, sql`${documents.dueDate} is null`),
       ),
@@ -207,8 +213,8 @@ const paidAmountSql = sql<number>`(
   where pay.document_id = documents.id
 )`;
 
-function listConditions(query: DocumentListQuery): SQL[] {
-  const conditions: SQL[] = [];
+function listConditions(query: DocumentListQuery, businessId: string): SQL[] {
+  const conditions: SQL[] = [eq(documents.businessId, businessId)];
 
   if (query.types && query.types.length > 0) {
     conditions.push(inArray(documents.documentType, [...query.types]));
@@ -233,16 +239,16 @@ function listConditions(query: DocumentListQuery): SQL[] {
 export async function listDocuments(
   query: DocumentListQuery = {},
 ): Promise<DocumentListPage> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
-  const conditions = listConditions(query);
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const conditions = listConditions(query, user.businessId);
+  const where = and(...conditions);
   const pageSize = Math.min(Math.max(query.pageSize ?? DOCUMENTS_PAGE_SIZE, 1), 200);
 
   const typeScope =
     query.types && query.types.length > 0
-      ? inArray(documents.documentType, [...query.types])
-      : undefined;
+      ? and(eq(documents.businessId, user.businessId), inArray(documents.documentType, [...query.types]))
+      : eq(documents.businessId, user.businessId);
 
   const [[totals], [scopeTotals]] = await Promise.all([
     db.select({ value: count() }).from(documents).leftJoin(clients, eq(clients.id, documents.clientId)).where(where),
@@ -443,7 +449,7 @@ export interface DocumentDetail {
 
 /** One document with its lines, payments and client. `null` when unknown. */
 export async function getDocumentDetail(id: string): Promise<DocumentDetail | null> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
   if (!isUuid(id)) return null;
 
@@ -463,7 +469,7 @@ export async function getDocumentDetail(id: string): Promise<DocumentDetail | nu
     .leftJoin(clients, eq(clients.id, documents.clientId))
     .leftJoin(themes, eq(themes.id, documents.themeId))
     .leftJoin(users, eq(users.id, documents.createdByUserId))
-    .where(eq(documents.id, id))
+    .where(and(eq(documents.id, id), eq(documents.businessId, user.businessId)))
     .limit(1);
 
   if (!row) return null;
@@ -565,11 +571,15 @@ export async function getDocumentDetail(id: string): Promise<DocumentDetail | nu
 
 /** The editor's starting point when a draft is reopened. */
 export async function getDocumentForEditing(id: string) {
-  await requirePermission("edit_document");
+  const user = await requirePermission("edit_document");
 
   if (!isUuid(id)) return null;
 
-  const [document] = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+  const [document] = await db
+    .select()
+    .from(documents)
+    .where(and(eq(documents.id, id), eq(documents.businessId, user.businessId)))
+    .limit(1);
   if (!document) return null;
 
   const lines = await db
@@ -594,7 +604,7 @@ export interface ClientOption {
 
 /** Active clients for the editor's client picker. */
 export async function listClientOptions(): Promise<ClientOption[]> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
   return db
     .select({
@@ -604,7 +614,7 @@ export async function listClientOptions(): Promise<ClientOption[]> {
       defaultPaymentTermsDays: clients.defaultPaymentTermsDays,
     })
     .from(clients)
-    .where(eq(clients.isArchived, false))
+    .where(and(eq(clients.businessId, user.businessId), eq(clients.isArchived, false)))
     .orderBy(asc(sql`lower(${clients.companyName})`));
 }
 
@@ -612,9 +622,12 @@ export async function listClientOptions(): Promise<ClientOption[]> {
 export async function countDocumentsByFilter(
   types?: readonly DocumentType[],
 ): Promise<Record<DocumentFilter, number>> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
-  const scope = types && types.length > 0 ? inArray(documents.documentType, [...types]) : undefined;
+  const scope =
+    types && types.length > 0
+      ? and(eq(documents.businessId, user.businessId), inArray(documents.documentType, [...types]))
+      : eq(documents.businessId, user.businessId);
 
   const [row] = await db
     .select({
@@ -645,7 +658,7 @@ export async function countDocumentsByFilter(
 
 /** Documents an estimate could be converted from / a credit note raised against. */
 export async function listConvertibleDocuments(type: DocumentType) {
-  await requirePermission("create_document");
+  const user = await requirePermission("create_document");
 
   return db
     .select({
@@ -655,7 +668,13 @@ export async function listConvertibleDocuments(type: DocumentType) {
     })
     .from(documents)
     .leftJoin(clients, eq(clients.id, documents.clientId))
-    .where(and(eq(documents.documentType, type), ne(documents.status, "draft")))
+    .where(
+      and(
+        eq(documents.businessId, user.businessId),
+        eq(documents.documentType, type),
+        ne(documents.status, "draft"),
+      ),
+    )
     .orderBy(desc(documents.issueDate))
     .limit(100);
 }

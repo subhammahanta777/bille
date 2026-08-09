@@ -25,7 +25,6 @@ import {
   documents,
   numberingSequences,
   settings,
-  SETTINGS_ROW_ID,
   themes,
   type NumberingScheme,
 } from "@/db/schema";
@@ -76,22 +75,23 @@ function fieldErrorsFrom(error: z.ZodError): Record<string, string> {
   return errors;
 }
 
-/** Upsert the singleton row and audit exactly what moved. */
+/** Upsert the per-business row and audit exactly what moved. */
 async function writeSettings(
+  businessId: string,
   values: Record<string, unknown>,
   summary: string,
 ): Promise<void> {
   const [existing] = await db
     .select()
     .from(settings)
-    .where(eq(settings.id, SETTINGS_ROW_ID))
+    .where(eq(settings.businessId, businessId))
     .limit(1);
 
   await db
     .insert(settings)
-    .values({ id: SETTINGS_ROW_ID, ...values })
+    .values({ businessId, ...values })
     .onConflictDoUpdate({
-      target: settings.id,
+      target: settings.businessId,
       set: { ...values, updatedAt: new Date() },
     });
 
@@ -99,7 +99,7 @@ async function writeSettings(
 
   await recordAudit({
     entityType: "settings",
-    entityId: String(SETTINGS_ROW_ID),
+    entityId: businessId,
     action: existing ? "updated" : "created",
     summary,
     before: changes?.before ?? null,
@@ -117,8 +117,9 @@ export async function saveBusinessDetailsAction(
   _previous: SettingsFormState,
   formData: FormData,
 ): Promise<SettingsFormState> {
+  let actor;
   try {
-    await requireBusinessSettingsManagement();
+    actor = await requireBusinessSettingsManagement();
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -158,7 +159,7 @@ export async function saveBusinessDetailsAction(
     ]),
   );
 
-  await writeSettings(values, "Business details updated.");
+  await writeSettings(actor.businessId, values, "Business details updated.");
   return { status: "success", message: "Business details saved." };
 }
 
@@ -170,8 +171,9 @@ export async function savePaymentSettingsAction(
   _previous: SettingsFormState,
   formData: FormData,
 ): Promise<SettingsFormState> {
+  let actor;
   try {
-    await requirePaymentSettingsManagement();
+    actor = await requirePaymentSettingsManagement();
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -210,7 +212,7 @@ export async function savePaymentSettingsAction(
     ]),
   );
 
-  await writeSettings(values, "Payment options updated.");
+  await writeSettings(actor.businessId, values, "Payment options updated.");
   return { status: "success", message: "Payment options saved." };
 }
 
@@ -222,8 +224,9 @@ export async function saveTaxSettingsAction(
   _previous: SettingsFormState,
   formData: FormData,
 ): Promise<SettingsFormState> {
+  let actor;
   try {
-    await requireTaxSettingsManagement();
+    actor = await requireTaxSettingsManagement();
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -246,6 +249,7 @@ export async function saveTaxSettingsAction(
   }
 
   await writeSettings(
+    actor.businessId,
     {
       defaultTaxRatePercent: parsed.data.defaultTaxRatePercent,
       taxNote: parsed.data.taxNote === "" ? null : parsed.data.taxNote,
@@ -267,8 +271,9 @@ export async function saveDocumentDefaultsAction(
   _previous: SettingsFormState,
   formData: FormData,
 ): Promise<SettingsFormState> {
+  let actor;
   try {
-    await requireDocumentDefaultsManagement();
+    actor = await requireDocumentDefaultsManagement();
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -292,6 +297,7 @@ export async function saveDocumentDefaultsAction(
   }
 
   await writeSettings(
+    actor.businessId,
     {
       defaultCurrency: parsed.data.defaultCurrency,
       defaultLocale: parsed.data.defaultLocale,
@@ -318,8 +324,9 @@ export async function saveNumberingAction(
   _previous: SettingsFormState,
   formData: FormData,
 ): Promise<SettingsFormState> {
+  let actor;
   try {
-    await requireNumberingManagement();
+    actor = await requireNumberingManagement();
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -350,7 +357,7 @@ export async function saveNumberingAction(
     return { status: "error", message: "Check the highlighted fields.", fieldErrors };
   }
 
-  await writeSettings({ numberingSchemes: schemes }, "Numbering schemes updated.");
+  await writeSettings(actor.businessId, { numberingSchemes: schemes }, "Numbering schemes updated.");
   return { status: "success", message: "Numbering saved." };
 }
 
@@ -378,8 +385,9 @@ export async function saveNumberingStartAction(
   _previous: SettingsFormState,
   formData: FormData,
 ): Promise<SettingsFormState> {
+  let actor;
   try {
-    await requireNumberingManagement();
+    actor = await requireNumberingManagement();
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -399,7 +407,7 @@ export async function saveNumberingStartAction(
   }
 
   const { documentType, nextValue } = parsed.data;
-  const scheme = await schemeFor(documentType);
+  const scheme = await schemeFor(documentType, actor.businessId);
   const periodKey = periodKeyFor(scheme);
   const label = DOCUMENT_TYPE_META[documentType].label.toLowerCase();
 
@@ -408,6 +416,7 @@ export async function saveNumberingStartAction(
     .from(documents)
     .where(
       and(
+        eq(documents.businessId, actor.businessId),
         eq(documents.documentType, documentType),
         eq(documents.sequencePeriodKey, periodKey),
       ),
@@ -430,6 +439,7 @@ export async function saveNumberingStartAction(
     .from(numberingSequences)
     .where(
       and(
+        eq(numberingSequences.businessId, actor.businessId),
         eq(numberingSequences.documentType, documentType),
         eq(numberingSequences.periodKey, periodKey),
       ),
@@ -440,9 +450,13 @@ export async function saveNumberingStartAction(
 
   await db
     .insert(numberingSequences)
-    .values({ documentType, periodKey, lastValue })
+    .values({ businessId: actor.businessId, documentType, periodKey, lastValue })
     .onConflictDoUpdate({
-      target: [numberingSequences.documentType, numberingSequences.periodKey],
+      target: [
+        numberingSequences.businessId,
+        numberingSequences.documentType,
+        numberingSequences.periodKey,
+      ],
       set: { lastValue, updatedAt: new Date() },
     });
 
@@ -470,8 +484,9 @@ export async function saveThemeAction(
   _previous: SettingsFormState,
   formData: FormData,
 ): Promise<SettingsFormState> {
+  let actor;
   try {
-    await requirePermission("manage_branding");
+    actor = await requirePermission("manage_branding");
   } catch (error) {
     if (isAuthorizationError(error)) return { status: "error", message: error.message };
     throw error;
@@ -531,7 +546,10 @@ export async function saveThemeAction(
   };
 
   if (id) {
-    await db.update(themes).set(values).where(eq(themes.id, id));
+    await db
+      .update(themes)
+      .set(values)
+      .where(and(eq(themes.id, id), eq(themes.businessId, actor.businessId)));
     await recordAudit({
       entityType: "themes",
       entityId: id,
@@ -541,7 +559,7 @@ export async function saveThemeAction(
   } else {
     const [created] = await db
       .insert(themes)
-      .values({ ...values, scope: "account", isDefault: false })
+      .values({ ...values, businessId: actor.businessId, scope: "account", isDefault: false })
       .returning({ id: themes.id });
     await recordAudit({
       entityType: "themes",
@@ -564,24 +582,24 @@ export async function saveThemeAction(
  * happen in one transaction or the second statement collides with the first.
  */
 export async function setDefaultThemeAction(themeId: string): Promise<void> {
-  await requirePermission("manage_branding");
+  const actor = await requirePermission("manage_branding");
 
   await db.transaction(async (tx) => {
     await tx
       .update(themes)
       .set({ isDefault: false, updatedAt: new Date() })
-      .where(eq(themes.scope, "account"));
+      .where(and(eq(themes.scope, "account"), eq(themes.businessId, actor.businessId)));
 
     await tx
       .update(themes)
       .set({ isDefault: true, scope: "account", updatedAt: new Date() })
-      .where(eq(themes.id, themeId));
+      .where(and(eq(themes.id, themeId), eq(themes.businessId, actor.businessId)));
 
     await tx
       .insert(settings)
-      .values({ id: SETTINGS_ROW_ID, defaultThemeId: themeId })
+      .values({ businessId: actor.businessId, defaultThemeId: themeId })
       .onConflictDoUpdate({
-        target: settings.id,
+        target: settings.businessId,
         set: { defaultThemeId: themeId, updatedAt: new Date() },
       });
   });
@@ -598,9 +616,13 @@ export async function setDefaultThemeAction(themeId: string): Promise<void> {
 
 /** Delete a theme. Built-in themes are copied, never removed (§5.1.2). */
 export async function deleteThemeAction(themeId: string): Promise<void> {
-  await requirePermission("manage_branding");
+  const actor = await requirePermission("manage_branding");
 
-  const [theme] = await db.select().from(themes).where(eq(themes.id, themeId)).limit(1);
+  const [theme] = await db
+    .select()
+    .from(themes)
+    .where(and(eq(themes.id, themeId), eq(themes.businessId, actor.businessId)))
+    .limit(1);
   if (!theme) return;
 
   if (theme.isSystem) {
@@ -610,7 +632,9 @@ export async function deleteThemeAction(themeId: string): Promise<void> {
     throw new Error("Choose another default theme before deleting this one.");
   }
 
-  await db.delete(themes).where(eq(themes.id, themeId));
+  await db
+    .delete(themes)
+    .where(and(eq(themes.id, themeId), eq(themes.businessId, actor.businessId)));
 
   await recordAudit({
     entityType: "themes",
@@ -624,9 +648,13 @@ export async function deleteThemeAction(themeId: string): Promise<void> {
 
 /** Copy a theme, so a system theme can be used as a starting point. */
 export async function duplicateThemeAction(themeId: string): Promise<void> {
-  await requirePermission("manage_branding");
+  const actor = await requirePermission("manage_branding");
 
-  const [theme] = await db.select().from(themes).where(eq(themes.id, themeId)).limit(1);
+  const [theme] = await db
+    .select()
+    .from(themes)
+    .where(and(eq(themes.id, themeId), eq(themes.businessId, actor.businessId)))
+    .limit(1);
   if (!theme) return;
 
   /*
@@ -667,7 +695,7 @@ export async function setThemeScopeAction(
   themeId: string,
   documentType: string,
 ): Promise<void> {
-  await requirePermission("manage_branding");
+  const actor = await requirePermission("manage_branding");
 
   const scoped = isDocumentType(documentType);
 
@@ -682,7 +710,7 @@ export async function setThemeScopeAction(
       isDefault: false,
       updatedAt: new Date(),
     })
-    .where(eq(themes.id, themeId));
+    .where(and(eq(themes.id, themeId), eq(themes.businessId, actor.businessId)));
 
   refresh();
 }

@@ -129,7 +129,7 @@ const paidPerDocument = sql<number>`(
  * period, plus the document counts §4.1 asks for.
  */
 export async function getDashboardSummary(period: Period): Promise<DashboardSummary> {
-  await requirePermission("view_financials");
+  const user = await requirePermission("view_financials");
 
   const rows = await db
     .select({
@@ -142,6 +142,7 @@ export async function getDashboardSummary(period: Period): Promise<DashboardSumm
     .from(documents)
     .where(
       and(
+        eq(documents.businessId, user.businessId),
         inArray(documents.documentType, ["invoice", "credit_note"]),
         gte(documents.issueDate, period.from),
         lte(documents.issueDate, period.to),
@@ -218,7 +219,7 @@ export async function getMonthlyRevenue(
   period: Period,
   currency: string,
 ): Promise<MonthlyRevenueRow[]> {
-  await requirePermission("view_financials");
+  const user = await requirePermission("view_financials");
 
   const rows = await db
     .select({
@@ -230,6 +231,7 @@ export async function getMonthlyRevenue(
     .from(documents)
     .where(
       and(
+        eq(documents.businessId, user.businessId),
         eq(documents.documentType, "invoice"),
         eq(documents.currency, currency),
         gte(documents.issueDate, period.from),
@@ -292,7 +294,7 @@ export interface NetPositionRow {
 
 /** Revenue against expenses, per currency, so §4.5's "net position" is real. */
 export async function getNetPosition(period: Period): Promise<NetPositionRow[]> {
-  await requirePermission("view_financials");
+  const user = await requirePermission("view_financials");
 
   const [documentRows, expenseRows] = await Promise.all([
     db
@@ -305,6 +307,7 @@ export async function getNetPosition(period: Period): Promise<NetPositionRow[]> 
       .from(documents)
       .where(
         and(
+          eq(documents.businessId, user.businessId),
           inArray(documents.documentType, ["invoice", "credit_note"]),
           gte(documents.issueDate, period.from),
           lte(documents.issueDate, period.to),
@@ -317,7 +320,13 @@ export async function getNetPosition(period: Period): Promise<NetPositionRow[]> 
         taxAmount: expenses.taxAmount,
       })
       .from(expenses)
-      .where(and(gte(expenses.expenseDate, period.from), lte(expenses.expenseDate, period.to))),
+      .where(
+        and(
+          eq(expenses.businessId, user.businessId),
+          gte(expenses.expenseDate, period.from),
+          lte(expenses.expenseDate, period.to),
+        ),
+      ),
   ]);
 
   const byCurrency = new Map<string, NetPositionRow>();
@@ -374,7 +383,7 @@ export interface ClientRevenueRow {
 
 /** Who the money came from, biggest first. */
 export async function getRevenueByClient(period: Period, limit = 10): Promise<ClientRevenueRow[]> {
-  await requirePermission("view_financials");
+  const user = await requirePermission("view_financials");
 
   const rows = await db
     .select({
@@ -389,6 +398,7 @@ export async function getRevenueByClient(period: Period, limit = 10): Promise<Cl
     .innerJoin(clients, eq(clients.id, documents.clientId))
     .where(
       and(
+        eq(documents.businessId, user.businessId),
         inArray(documents.documentType, ["invoice", "credit_note"]),
         gte(documents.issueDate, period.from),
         lte(documents.issueDate, period.to),
@@ -448,7 +458,7 @@ export interface DashboardDocumentRow {
 
 /** The most recent documents, for the dashboard's activity list. */
 export async function getRecentDocuments(limit = 8): Promise<DashboardDocumentRow[]> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
   const rows = await db
     .select({
@@ -465,6 +475,7 @@ export async function getRecentDocuments(limit = 8): Promise<DashboardDocumentRo
     })
     .from(documents)
     .leftJoin(clients, eq(clients.id, documents.clientId))
+    .where(eq(documents.businessId, user.businessId))
     .orderBy(desc(documents.issueDate), desc(documents.createdAt))
     .limit(limit);
 
@@ -486,7 +497,7 @@ export async function getRecentDocuments(limit = 8): Promise<DashboardDocumentRo
 
 /** Overdue invoices, oldest first — the list that needs chasing. */
 export async function getOverdueDocuments(limit = 8): Promise<DashboardDocumentRow[]> {
-  await requirePermission("view_financials");
+  const user = await requirePermission("view_financials");
 
   const rows = await db
     .select({
@@ -505,6 +516,7 @@ export async function getOverdueDocuments(limit = 8): Promise<DashboardDocumentR
     .leftJoin(clients, eq(clients.id, documents.clientId))
     .where(
       and(
+        eq(documents.businessId, user.businessId),
         inArray(documents.status, ["sent", "unpaid", "overdue"]),
         ne(documents.documentType, "estimate"),
         lte(documents.dueDate, todayIso()),
@@ -541,7 +553,7 @@ export interface UpcomingRecurringRow {
 
 /** The next scheduled recurring invoices (§4.3's "upcoming scheduled invoices"). */
 export async function getUpcomingRecurring(limit = 5): Promise<UpcomingRecurringRow[]> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
   return db
     .select({
@@ -555,18 +567,19 @@ export async function getUpcomingRecurring(limit = 5): Promise<UpcomingRecurring
     })
     .from(recurringInvoices)
     .innerJoin(clients, eq(clients.id, recurringInvoices.clientId))
-    .where(eq(recurringInvoices.isActive, true))
+    .where(and(eq(recurringInvoices.businessId, user.businessId), eq(recurringInvoices.isActive, true)))
     .orderBy(asc(recurringInvoices.nextRunDate))
     .limit(limit);
 }
 
 /** Which years the ledger actually covers, for the period picker. */
 export async function listDocumentYears(): Promise<number[]> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
   const rows = await db
     .select({ year: sql<string>`distinct to_char(${documents.issueDate}, 'YYYY')` })
     .from(documents)
+    .where(eq(documents.businessId, user.businessId))
     .orderBy(sql`1 desc`);
 
   const years = rows.map((row) => Number(row.year)).filter((year) => Number.isFinite(year));

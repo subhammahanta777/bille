@@ -11,17 +11,27 @@
  * is easy to hand-check in the spec that uses it.
  */
 
+import { eq } from "drizzle-orm";
+
 import { db } from "@/db/client";
 import {
+  brandAssets,
+  businesses,
   clients,
   documents,
+  expenses,
   payments,
+  products,
   users,
   type DocumentStatus,
   type DocumentType,
+  type NewBrandAsset,
+  type NewBusiness,
   type NewClient,
   type NewDocument,
+  type NewExpense,
   type NewPayment,
+  type NewProduct,
   type NewUser,
   type PaymentMethod,
   type UserPermissions,
@@ -36,10 +46,26 @@ function unique(prefix: string): string {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Businesses (tenants)                                                       */
+/* -------------------------------------------------------------------------- */
+
+export interface BusinessFixture {
+  name?: string;
+}
+
+export async function createBusiness(fixture: BusinessFixture = {}): Promise<{ id: string }> {
+  const values: NewBusiness = { name: fixture.name ?? unique("Fixture Business") };
+  const [row] = await db.insert(businesses).values(values).returning({ id: businesses.id });
+  if (!row) throw new Error("Fixture insert into businesses returned no row.");
+  return row;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Users                                                                      */
 /* -------------------------------------------------------------------------- */
 
 export interface UserFixture {
+  businessId?: string;
   role?: UserRole;
   email?: string;
   name?: string;
@@ -53,13 +79,20 @@ export interface UserFixture {
  * paying it again here for a password no test authenticates with would only
  * slow every RBAC spec down). Nothing in this suite signs in with a
  * plaintext password — `../auth.ts` mints sessions directly.
+ *
+ * When `businessId` is omitted a fresh business is created for this user, so
+ * every existing single-tenant call site (`createUser({ role: "owner" })`)
+ * keeps working unchanged and still gets its own isolated tenant.
  */
 export async function createUser(fixture: UserFixture = {}): Promise<{
   id: string;
   email: string;
   role: UserRole;
+  businessId: string;
 }> {
+  const businessId = fixture.businessId ?? (await createBusiness()).id;
   const values: NewUser = {
+    businessId,
     email: fixture.email ?? `${unique("user")}@fixtures.test`,
     name: fixture.name ?? "Fixture User",
     role: fixture.role ?? "owner",
@@ -70,7 +103,7 @@ export async function createUser(fixture: UserFixture = {}): Promise<{
   const [row] = await db
     .insert(users)
     .values(values)
-    .returning({ id: users.id, email: users.email, role: users.role });
+    .returning({ id: users.id, email: users.email, role: users.role, businessId: users.businessId });
   if (!row) throw new Error("Fixture insert into users returned no row.");
   return row;
 }
@@ -80,22 +113,111 @@ export async function createUser(fixture: UserFixture = {}): Promise<{
 /* -------------------------------------------------------------------------- */
 
 export interface ClientFixture {
+  businessId?: string;
   companyName?: string;
   currency?: string;
 }
 
 export async function createClient(
   fixture: ClientFixture = {},
-): Promise<{ id: string; companyName: string; currency: string }> {
+): Promise<{ id: string; companyName: string; currency: string; businessId: string }> {
+  const businessId = fixture.businessId ?? (await createBusiness()).id;
   const values: NewClient = {
+    businessId,
     companyName: fixture.companyName ?? unique("Fixture Client"),
     currency: fixture.currency ?? "GBP",
   };
   const [row] = await db
     .insert(clients)
     .values(values)
-    .returning({ id: clients.id, companyName: clients.companyName, currency: clients.currency });
+    .returning({
+      id: clients.id,
+      companyName: clients.companyName,
+      currency: clients.currency,
+      businessId: clients.businessId,
+    });
   if (!row) throw new Error("Fixture insert into clients returned no row.");
+  return row;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Products                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export interface ProductFixture {
+  businessId?: string;
+  name?: string;
+  currency?: string;
+  defaultUnitPrice?: number;
+}
+
+export async function createProduct(fixture: ProductFixture = {}) {
+  const businessId = fixture.businessId ?? (await createBusiness()).id;
+  const values: NewProduct = {
+    businessId,
+    name: fixture.name ?? unique("Fixture Product"),
+    currency: fixture.currency ?? "GBP",
+    defaultUnitPrice: fixture.defaultUnitPrice ?? 1000,
+  };
+  const [row] = await db.insert(products).values(values).returning();
+  if (!row) throw new Error("Fixture insert into products returned no row.");
+  return row;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Brand assets                                                               */
+/* -------------------------------------------------------------------------- */
+
+export interface BrandAssetFixture {
+  businessId?: string;
+  name?: string;
+  storagePath?: string;
+}
+
+/**
+ * `isDefault` is always `false` — `brand_assets_single_default` is a
+ * *global* partial unique index (one default logo across every tenant, a
+ * known cross-tenant schema gap flagged elsewhere), so two businesses each
+ * inserting a default logo would collide on that index and this fixture
+ * would fail for a reason unrelated to whatever it's backing.
+ */
+export async function createBrandAsset(fixture: BrandAssetFixture = {}) {
+  const businessId = fixture.businessId ?? (await createBusiness()).id;
+  const values: NewBrandAsset = {
+    businessId,
+    name: fixture.name ?? unique("Fixture Logo"),
+    storagePath: fixture.storagePath ?? `${businessId}/${unique("logo")}.png`,
+    originalFilename: "logo.png",
+    mimeType: "image/png",
+    byteSize: 128,
+    isDefault: false,
+  };
+  const [row] = await db.insert(brandAssets).values(values).returning();
+  if (!row) throw new Error("Fixture insert into brand_assets returned no row.");
+  return row;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Expenses                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export interface ExpenseFixture {
+  businessId?: string;
+  vendor?: string;
+  expenseDate?: string;
+  amount?: number;
+}
+
+export async function createExpense(fixture: ExpenseFixture = {}) {
+  const businessId = fixture.businessId ?? (await createBusiness()).id;
+  const values: NewExpense = {
+    businessId,
+    vendor: fixture.vendor ?? unique("Fixture Vendor"),
+    expenseDate: fixture.expenseDate ?? isoDateOffset(0),
+    amount: fixture.amount ?? 5_000,
+  };
+  const [row] = await db.insert(expenses).values(values).returning();
+  if (!row) throw new Error("Fixture insert into expenses returned no row.");
   return row;
 }
 
@@ -104,6 +226,7 @@ export async function createClient(
 /* -------------------------------------------------------------------------- */
 
 export interface DocumentFixture {
+  businessId?: string;
   documentType?: DocumentType;
   status?: DocumentStatus;
   clientId: string;
@@ -120,7 +243,16 @@ export interface DocumentFixture {
 
 export async function createDocument(fixture: DocumentFixture) {
   const currency = fixture.currency ?? "GBP";
+  // Default to the client's own business, never a fresh one — a document
+  // whose business doesn't match its client's would be a fixture bug, not a
+  // real state, and would confuse any query that joins the two.
+  const businessId =
+    fixture.businessId ??
+    (await db.select({ businessId: clients.businessId }).from(clients).where(eq(clients.id, fixture.clientId)))[0]
+      ?.businessId;
+  if (!businessId) throw new Error("createDocument: could not resolve a businessId for this client.");
   const values: NewDocument = {
+    businessId,
     documentType: fixture.documentType ?? "invoice",
     status: fixture.status ?? "unpaid",
     clientId: fixture.clientId,
@@ -143,6 +275,7 @@ export async function createDocument(fixture: DocumentFixture) {
 /* -------------------------------------------------------------------------- */
 
 export interface PaymentFixture {
+  businessId?: string;
   documentId: string;
   amountMinor: number;
   currency?: string;
@@ -151,7 +284,17 @@ export interface PaymentFixture {
 }
 
 export async function createPayment(fixture: PaymentFixture) {
+  const businessId =
+    fixture.businessId ??
+    (
+      await db
+        .select({ businessId: documents.businessId })
+        .from(documents)
+        .where(eq(documents.id, fixture.documentId))
+    )[0]?.businessId;
+  if (!businessId) throw new Error("createPayment: could not resolve a businessId for this document.");
   const values: NewPayment = {
+    businessId,
     documentId: fixture.documentId,
     amount: fixture.amountMinor,
     currency: fixture.currency ?? "GBP",

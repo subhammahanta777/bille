@@ -37,6 +37,8 @@ type Db = Database | Transaction;
 type Scalar = string | number | boolean | null;
 
 export interface AuditEntryInput {
+  /** Owning tenant. Required for request-less jobs; otherwise derived from the actor. */
+  businessId?: string;
   /** Table name: "documents", "clients", "users", "settings", … */
   entityType: string;
   /** Primary key as text — `settings` is keyed by an integer, everything else by uuid. */
@@ -76,10 +78,19 @@ async function origin(): Promise<{ ipAddress: string | null; userAgent: string |
  */
 export async function record(entry: AuditEntryInput, conn: Db = db): Promise<void> {
   try {
-    const actorId = entry.userId !== undefined ? entry.userId : ((await getCurrentUser())?.id ?? null);
+    const currentUser = await getCurrentUser();
+    const actorId = entry.userId !== undefined ? entry.userId : (currentUser?.id ?? null);
+    const businessId = entry.businessId ?? currentUser?.businessId ?? (actorId
+      ? await conn.select({ businessId: users.businessId }).from(users).where(eq(users.id, actorId)).limit(1).then((rows) => rows[0]?.businessId)
+      : undefined);
+    if (!businessId) {
+      console.error("Audit entry has no business context", { entry });
+      return;
+    }
     const { ipAddress, userAgent } = await origin();
 
     await conn.insert(auditLog).values({
+      businessId,
       entityType: entry.entityType,
       entityId: entry.entityId ?? null,
       userId: actorId,

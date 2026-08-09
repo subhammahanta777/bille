@@ -17,6 +17,8 @@ import "server-only";
  * module writes to the database.
  */
 
+import { eq } from "drizzle-orm";
+
 import type { Database, Transaction } from "@/db/client";
 import { clients, documents, type Client, type DocumentType } from "@/db/schema";
 import { documentTypeLabel } from "@/lib/documents/types";
@@ -194,8 +196,9 @@ export function clientUpdateValues(values: ParsedClientRow): Partial<Client> {
 }
 
 /** Every column a fresh client insert needs, from a fully-parsed row. */
-export function clientInsertValues(values: ParsedClientRow, defaultCurrency: string) {
+export function clientInsertValues(values: ParsedClientRow, defaultCurrency: string, businessId: string) {
   return {
+    businessId,
     companyName: values.companyName,
     contactPerson: values.contactPerson ?? null,
     email: values.email ?? null,
@@ -219,9 +222,9 @@ export function clientInsertValues(values: ParsedClientRow, defaultCurrency: str
 /* Building the plan                                                         */
 /* -------------------------------------------------------------------------- */
 
-async function loadClientIndex(conn: Db): Promise<ClientIndex> {
+async function loadClientIndex(conn: Db, businessId: string): Promise<ClientIndex> {
   const index = new ClientIndex();
-  index.seed(await conn.select().from(clients));
+  index.seed(await conn.select().from(clients).where(eq(clients.businessId, businessId)));
   return index;
 }
 
@@ -312,10 +315,11 @@ function planClientRows(
   return rows;
 }
 
-async function loadDocumentNumberIndex(conn: Db): Promise<Set<string>> {
+async function loadDocumentNumberIndex(conn: Db, businessId: string): Promise<Set<string>> {
   const rows = await conn
     .select({ documentType: documents.documentType, number: documents.number })
-    .from(documents);
+    .from(documents)
+    .where(eq(documents.businessId, businessId));
   const set = new Set<string>();
   for (const row of rows) {
     if (row.number) set.add(`${row.documentType}:${normaliseNumberKey(row.number)}`);
@@ -457,9 +461,18 @@ function summarise(plan: Omit<MigrationPlan, "totals">): MigrationPlan["totals"]
  * anything. Call with `db` for the preview and with the open transaction for
  * the commit — same function, same result, so what the operator approved is
  * what gets written.
+ *
+ * `businessId` scopes every read (existing clients, existing document
+ * numbers) to the importing business — an owner previewing or committing an
+ * import must only ever match against, or collide with, their own tenant's
+ * data.
  */
-export async function buildMigrationPlan(input: MigrationInput, conn: Db): Promise<MigrationPlan> {
-  const clientIndex = await loadClientIndex(conn);
+export async function buildMigrationPlan(
+  input: MigrationInput,
+  conn: Db,
+  businessId: string,
+): Promise<MigrationPlan> {
+  const clientIndex = await loadClientIndex(conn, businessId);
 
   const clientsTable = input.clients ? readTable(input.clients.csv, input.clients.delimiter) : null;
   const clientRows =
@@ -467,7 +480,7 @@ export async function buildMigrationPlan(input: MigrationInput, conn: Db): Promi
       ? planClientRows(clientsTable, input.clients.mapping, clientIndex, input.options)
       : [];
 
-  const existingNumbers = await loadDocumentNumberIndex(conn);
+  const existingNumbers = await loadDocumentNumberIndex(conn, businessId);
   const documentsTable = input.documents
     ? readTable(input.documents.csv, input.documents.delimiter)
     : null;

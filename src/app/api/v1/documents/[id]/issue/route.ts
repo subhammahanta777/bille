@@ -18,7 +18,7 @@ export async function POST(
   const { id } = await context.params;
 
   try {
-    const document = await issueDocumentApi(id, { userId: auth.auth.userId });
+    const document = await issueDocumentApi(id, { userId: auth.auth.userId }, auth.auth.businessId);
     return NextResponse.json(document);
   } catch (error) {
     if (error instanceof DocumentIssueError) {

@@ -116,16 +116,18 @@ export const CLIENTS_PAGE_SIZE = 50;
  * contact person with per-client actions."
  */
 export async function listClients(options: ListClientsOptions = {}): Promise<ClientListPage> {
-  await requireUser();
+  const user = await requireUser();
 
   const filter = options.filter ?? "active";
   const limit = Math.min(Math.max(options.limit ?? CLIENTS_PAGE_SIZE, 1), 200);
   const offset = Math.max(options.offset ?? 0, 0);
 
-  const conditions = [filterCondition(filter), searchCondition(options.search ?? "")].filter(
-    (condition): condition is SQL => condition !== undefined,
-  );
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const conditions = [
+    eq(clients.businessId, user.businessId),
+    filterCondition(filter),
+    searchCondition(options.search ?? ""),
+  ].filter((condition): condition is SQL => condition !== undefined);
+  const where = and(...conditions);
 
   const [rows, totals] = await Promise.all([
     db
@@ -144,7 +146,10 @@ export async function listClients(options: ListClientsOptions = {}): Promise<Cli
         documentCount: count(documents.id),
       })
       .from(clients)
-      .leftJoin(documents, eq(documents.clientId, clients.id))
+      .leftJoin(
+        documents,
+        and(eq(documents.clientId, clients.id), eq(documents.businessId, user.businessId)),
+      )
       .where(where)
       // Grouping by the primary key is enough for Postgres to allow the other
       // client columns in the select list.
@@ -166,14 +171,15 @@ export async function countClientsByState(): Promise<{
   archived: number;
   all: number;
 }> {
-  await requireUser();
+  const user = await requireUser();
 
   const [row] = await db
     .select({
       all: count(),
       archived: sql<number>`count(*) filter (where ${clients.isArchived})::int`.mapWith(Number),
     })
-    .from(clients);
+    .from(clients)
+    .where(eq(clients.businessId, user.businessId));
 
   const all = row?.all ?? 0;
   const archived = row?.archived ?? 0;
@@ -185,9 +191,13 @@ export async function countClientsByState(): Promise<{
 /* -------------------------------------------------------------------------- */
 
 export async function getClientById(id: string): Promise<Client | null> {
-  await requireUser();
+  const user = await requireUser();
 
-  const [row] = await db.select().from(clients).where(eq(clients.id, id)).limit(1);
+  const [row] = await db
+    .select()
+    .from(clients)
+    .where(and(eq(clients.id, id), eq(clients.businessId, user.businessId)))
+    .limit(1);
   return row ?? null;
 }
 
@@ -213,7 +223,7 @@ export async function listClientDocuments(
   clientId: string,
   limit = 100,
 ): Promise<ClientDocumentRow[]> {
-  await requireUser();
+  const user = await requireUser();
 
   return db
     .select({
@@ -227,7 +237,7 @@ export async function listClientDocuments(
       totalAmount: documents.totalAmount,
     })
     .from(documents)
-    .where(eq(documents.clientId, clientId))
+    .where(and(eq(documents.clientId, clientId), eq(documents.businessId, user.businessId)))
     .orderBy(desc(documents.issueDate), desc(documents.createdAt))
     .limit(limit);
 }
@@ -241,7 +251,7 @@ export async function listClientDocuments(
  * arithmetic.
  */
 export async function summariseClientHistory(clientId: string): Promise<ClientDocumentSummary> {
-  await requireUser();
+  const user = await requireUser();
 
   const rows = await db
     .select({
@@ -250,7 +260,7 @@ export async function summariseClientHistory(clientId: string): Promise<ClientDo
       totalAmount: documents.totalAmount,
     })
     .from(documents)
-    .where(eq(documents.clientId, clientId));
+    .where(and(eq(documents.clientId, clientId), eq(documents.businessId, user.businessId)));
 
   return summariseClientDocuments(rows);
 }
@@ -276,15 +286,26 @@ export interface ClientReferences {
  * action can explain.
  */
 export async function getClientReferences(clientId: string): Promise<ClientReferences> {
-  await requireUser();
+  const user = await requireUser();
 
   const [documentRows, recurringRows, expenseRows] = await Promise.all([
-    db.select({ value: count() }).from(documents).where(eq(documents.clientId, clientId)),
+    db
+      .select({ value: count() })
+      .from(documents)
+      .where(and(eq(documents.clientId, clientId), eq(documents.businessId, user.businessId))),
     db
       .select({ value: count() })
       .from(recurringInvoices)
-      .where(eq(recurringInvoices.clientId, clientId)),
-    db.select({ value: count() }).from(expenses).where(eq(expenses.clientId, clientId)),
+      .where(
+        and(
+          eq(recurringInvoices.clientId, clientId),
+          eq(recurringInvoices.businessId, user.businessId),
+        ),
+      ),
+    db
+      .select({ value: count() })
+      .from(expenses)
+      .where(and(eq(expenses.clientId, clientId), eq(expenses.businessId, user.businessId))),
   ]);
 
   const documentCount = documentRows[0]?.value ?? 0;
@@ -315,11 +336,12 @@ export interface ExistingClientIndex {
  * thousands of rows at the outside.
  */
 export async function loadExistingClientIndex(): Promise<ExistingClientIndex> {
-  await requireUser();
+  const user = await requireUser();
 
   const rows = await db
     .select({ email: clients.email, companyName: clients.companyName })
-    .from(clients);
+    .from(clients)
+    .where(eq(clients.businessId, user.businessId));
 
   const emails = new Set<string>();
   const companyNames = new Set<string>();

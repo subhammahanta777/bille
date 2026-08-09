@@ -26,7 +26,6 @@ import {
   documents,
   payments,
   settings,
-  SETTINGS_ROW_ID,
   themes,
   type DocumentStatus,
   type StoredTaxBreakdownRow,
@@ -85,18 +84,20 @@ function issuedStatus(type: DocumentType, dueDate: string | null): DocumentStatu
 }
 
 /** The account-default theme, so a new document is branded without asking. */
-async function defaultThemeId(): Promise<string | null> {
+async function defaultThemeId(businessId: string): Promise<string | null> {
   const [row] = await db
     .select({ id: settings.defaultThemeId })
     .from(settings)
-    .where(eq(settings.id, SETTINGS_ROW_ID))
+    .where(eq(settings.businessId, businessId))
     .limit(1);
   if (row?.id) return row.id;
 
   const [fallback] = await db
     .select({ id: themes.id })
     .from(themes)
-    .where(and(eq(themes.isDefault, true), eq(themes.scope, "account")))
+    .where(
+      and(eq(themes.businessId, businessId), eq(themes.isDefault, true), eq(themes.scope, "account")),
+    )
     .limit(1);
   return fallback?.id ?? null;
 }
@@ -168,7 +169,7 @@ export async function saveDocumentAction(
     taxAmount: row.tax.amount,
   }));
 
-  const themeId = input.themeId || (await defaultThemeId());
+  const themeId = input.themeId || (await defaultThemeId(user.businessId));
   const dueDate = input.dueDate || null;
 
   /*
@@ -208,7 +209,7 @@ export async function saveDocumentAction(
       if (documentId === "") {
         const [created] = await tx
           .insert(documents)
-          .values({ ...base, status: "draft", createdByUserId: user.id })
+          .values({ ...base, businessId: user.businessId, status: "draft", createdByUserId: user.id })
           .returning({ id: documents.id });
         if (!created) throw new Error("The document row was not created.");
         documentId = created.id;
@@ -216,14 +217,18 @@ export async function saveDocumentAction(
         const [existing] = await tx
           .select({ status: documents.status })
           .from(documents)
-          .where(eq(documents.id, documentId))
+          .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)))
           .limit(1);
+        // A cross-tenant id must read exactly like one that was never there.
         if (!existing) throw new DocumentNotFound();
         // An issued document is a record someone has already been shown. Its
         // figures are frozen; only a draft is edited in place.
         if (existing.status !== "draft") throw new DocumentNotEditable();
 
-        await tx.update(documents).set(base).where(eq(documents.id, documentId));
+        await tx
+          .update(documents)
+          .set(base)
+          .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)));
         await tx.delete(documentLineItems).where(eq(documentLineItems.documentId, documentId));
       }
 
@@ -252,7 +257,7 @@ export async function saveDocumentAction(
       );
 
       if (intent === "issue") {
-        const allocated = await allocateNumber(input.documentType, tx);
+        const allocated = await allocateNumber(input.documentType, user.businessId, tx);
         issuedNumber = allocated.number;
         await tx
           .update(documents)
@@ -305,14 +310,14 @@ class DocumentNotEditable extends Error {}
 
 /** Issue a draft: allocate its number and move it out of `draft`. */
 export async function issueDocumentAction(documentId: string): Promise<void> {
-  await requirePermission("send_document");
+  const user = await requirePermission("send_document");
   if (!isUuid(documentId)) throw new Error("Unknown document.");
 
   const number = await db.transaction(async (tx) => {
     const [document] = await tx
       .select()
       .from(documents)
-      .where(eq(documents.id, documentId))
+      .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)))
       .limit(1);
     if (!document) throw new Error("Unknown document.");
     if (document.status !== "draft") return document.number;
@@ -326,7 +331,7 @@ export async function issueDocumentAction(documentId: string): Promise<void> {
           sequenceValue: document.sequenceValue,
           periodKey: document.sequencePeriodKey,
         }
-      : await allocateNumber(document.documentType, tx);
+      : await allocateNumber(document.documentType, user.businessId, tx);
 
     await tx
       .update(documents)
@@ -365,7 +370,7 @@ export async function markPaidAction(documentId: string): Promise<void> {
     const [document] = await tx
       .select()
       .from(documents)
-      .where(eq(documents.id, documentId))
+      .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)))
       .limit(1);
     if (!document) throw new Error("Unknown document.");
 
@@ -383,6 +388,7 @@ export async function markPaidAction(documentId: string): Promise<void> {
 
     if (compare(balance, zero(document.currency)) > 0) {
       await tx.insert(payments).values({
+        businessId: user.businessId,
         documentId,
         amount: balance.amount,
         currency: document.currency,
@@ -411,13 +417,15 @@ export async function markPaidAction(documentId: string): Promise<void> {
 
 /** Cancel an issued document. The number is kept — a gap would break §8. */
 export async function cancelDocumentAction(documentId: string): Promise<void> {
-  await requirePermission("edit_document");
+  const user = await requirePermission("edit_document");
   if (!isUuid(documentId)) throw new Error("Unknown document.");
 
-  await db
+  const [updated] = await db
     .update(documents)
     .set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() })
-    .where(eq(documents.id, documentId));
+    .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)))
+    .returning({ id: documents.id });
+  if (!updated) throw new Error("Unknown document.");
 
   await recordAudit({
     entityType: "documents",
@@ -434,13 +442,15 @@ export async function setEstimateOutcomeAction(
   documentId: string,
   outcome: "accepted" | "declined",
 ): Promise<void> {
-  await requirePermission("edit_document");
+  const user = await requirePermission("edit_document");
   if (!isUuid(documentId)) throw new Error("Unknown document.");
 
-  await db
+  const [updated] = await db
     .update(documents)
     .set({ status: outcome, updatedAt: new Date() })
-    .where(eq(documents.id, documentId));
+    .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)))
+    .returning({ id: documents.id });
+  if (!updated) throw new Error("Unknown document.");
 
   await recordAudit({
     entityType: "documents",
@@ -496,7 +506,7 @@ export async function recordPaymentAction(
       const [document] = await tx
         .select()
         .from(documents)
-        .where(eq(documents.id, input.documentId))
+        .where(and(eq(documents.id, input.documentId), eq(documents.businessId, user.businessId)))
         .limit(1);
       if (!document) throw new DocumentNotFound();
 
@@ -505,6 +515,7 @@ export async function recordPaymentAction(
       const amount = fromMajor(input.amount, document.currency);
 
       await tx.insert(payments).values({
+        businessId: user.businessId,
         documentId: document.id,
         amount: amount.amount,
         currency: document.currency,
@@ -562,18 +573,20 @@ export async function recordPaymentAction(
 
 /** Remove a payment and re-derive the document's status from what is left. */
 export async function deletePaymentAction(paymentId: string): Promise<void> {
-  await requirePermission("manage_payments");
+  const user = await requirePermission("manage_payments");
   if (!isUuid(paymentId)) throw new Error("Unknown payment.");
 
   const documentId = await db.transaction(async (tx) => {
     const [payment] = await tx
       .select({ documentId: payments.documentId })
       .from(payments)
-      .where(eq(payments.id, paymentId))
+      .where(and(eq(payments.id, paymentId), eq(payments.businessId, user.businessId)))
       .limit(1);
     if (!payment) return null;
 
-    await tx.delete(payments).where(eq(payments.id, paymentId));
+    await tx
+      .delete(payments)
+      .where(and(eq(payments.id, paymentId), eq(payments.businessId, user.businessId)));
 
     const [document] = await tx
       .select()
@@ -632,6 +645,7 @@ export async function duplicateDocumentAction(documentId: string): Promise<void>
 
   const newId = await copyDocument(documentId, {
     userId: user.id,
+    businessId: user.businessId,
     documentType: null,
     linkAsConversion: false,
   });
@@ -660,6 +674,7 @@ export async function convertDocumentAction(
 
   const newId = await copyDocument(documentId, {
     userId: user.id,
+    businessId: user.businessId,
     documentType: targetType,
     linkAsConversion: true,
   });
@@ -676,10 +691,19 @@ export async function convertDocumentAction(
 
 async function copyDocument(
   sourceId: string,
-  options: { userId: string; documentType: DocumentType | null; linkAsConversion: boolean },
+  options: {
+    userId: string;
+    businessId: string;
+    documentType: DocumentType | null;
+    linkAsConversion: boolean;
+  },
 ): Promise<string> {
   return db.transaction(async (tx) => {
-    const [source] = await tx.select().from(documents).where(eq(documents.id, sourceId)).limit(1);
+    const [source] = await tx
+      .select()
+      .from(documents)
+      .where(and(eq(documents.id, sourceId), eq(documents.businessId, options.businessId)))
+      .limit(1);
     if (!source) throw new Error("Unknown document.");
 
     const lines = await tx
@@ -693,6 +717,7 @@ async function copyDocument(
     const [created] = await tx
       .insert(documents)
       .values({
+        businessId: options.businessId,
         documentType: options.documentType ?? source.documentType,
         clientId: source.clientId,
         status: "draft",
@@ -755,13 +780,13 @@ async function copyDocument(
  * destroys both, so this refuses rather than offering the choice.
  */
 export async function deleteDocumentAction(documentId: string): Promise<void> {
-  await requirePermission("delete_document");
+  const user = await requirePermission("delete_document");
   if (!isUuid(documentId)) throw new Error("Unknown document.");
 
   const [document] = await db
     .select({ status: documents.status, number: documents.number })
     .from(documents)
-    .where(eq(documents.id, documentId))
+    .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)))
     .limit(1);
 
   if (!document) redirect("/documents");
@@ -772,7 +797,9 @@ export async function deleteDocumentAction(documentId: string): Promise<void> {
     );
   }
 
-  await db.delete(documents).where(eq(documents.id, documentId));
+  await db
+    .delete(documents)
+    .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)));
 
   await recordAudit({
     entityType: "documents",
@@ -790,13 +817,14 @@ export async function deleteDocumentAction(documentId: string): Promise<void> {
  * not a page reload pretending to be one.
  */
 export async function syncOverdueAction(): Promise<void> {
-  await requirePermission("view_document");
+  const user = await requirePermission("view_document");
 
   await db
     .update(documents)
     .set({ status: "overdue", updatedAt: new Date() })
     .where(
       and(
+        eq(documents.businessId, user.businessId),
         eq(documents.documentType, "invoice"),
         sql`${documents.status} in ('sent','unpaid')`,
         sql`${documents.dueDate} is not null and ${documents.dueDate} < ${todayIso()}`,

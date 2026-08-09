@@ -18,8 +18,9 @@ export const dynamic = "force-dynamic";
 export const XERO_OAUTH_STATE_COOKIE = "bille_xero_oauth_state";
 
 export async function GET(): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
@@ -29,7 +30,7 @@ export async function GET(): Promise<Response> {
 
   let url: string;
   try {
-    url = await buildXeroAuthorizeUrl(state);
+    url = await buildXeroAuthorizeUrl(user.businessId, state);
   } catch (error) {
     if (error instanceof XeroOAuthError) return badRequest(error.message);
     throw error;

@@ -16,8 +16,9 @@ import { syncDocumentToXero, syncPendingInvoices } from "@/lib/integrations/xero
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
@@ -33,12 +34,12 @@ export async function POST(request: Request): Promise<Response> {
   const body = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
 
   if (body.all === true) {
-    const results = await syncPendingInvoices();
+    const results = await syncPendingInvoices(user.businessId);
     return NextResponse.json({ results });
   }
 
   if (typeof body.documentId === "string" && body.documentId) {
-    const result = await syncDocumentToXero(body.documentId);
+    const result = await syncDocumentToXero(user.businessId, body.documentId);
     return NextResponse.json(result);
   }
 

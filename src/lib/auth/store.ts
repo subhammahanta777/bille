@@ -23,6 +23,7 @@ type Db = Database | Transaction;
 
 const userColumns = {
   id: users.id,
+  businessId: users.businessId,
   email: users.email,
   name: users.name,
   role: users.role,
@@ -215,14 +216,24 @@ export interface ActiveSessionRecord {
 }
 
 /**
- * Live sessions, newest activity first. `userId` narrows to one account; omit
- * it for the whole business (the owner's view).
+ * Live sessions for one tenant, newest activity first. `userId` further
+ * narrows to one account; omit it for the whole business (the owner's view).
+ *
+ * `businessId` is required — sessions carry no `business_id` of their own (see
+ * the schema note on `businesses`), so it is resolved via the joined `users`
+ * row. Without this filter "every session in the business" would mean "every
+ * session in the database," across every tenant.
  */
 export async function listActiveSessionRecords(
+  businessId: string,
   userId?: string,
   conn: Db = db,
 ): Promise<ActiveSessionRecord[]> {
-  const live = gt(sessions.expiresAt, new Date());
+  const scope = and(
+    gt(sessions.expiresAt, new Date()),
+    eq(users.businessId, businessId),
+    userId ? eq(sessions.userId, userId) : undefined,
+  );
 
   return conn
     .select({
@@ -238,7 +249,7 @@ export async function listActiveSessionRecords(
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(userId ? and(live, eq(sessions.userId, userId)) : live)
+    .where(scope)
     .orderBy(desc(sessions.lastUsedAt), asc(sessions.createdAt));
 }
 

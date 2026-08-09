@@ -82,11 +82,13 @@ async function sendInvitationEmail(params: {
   inviterName: string;
   message: string | null;
   actorId: string;
+  businessId: string;
 }): Promise<void> {
   const { token } = await createAccountToken({
     kind: "invite",
     email: params.email,
     ttlMs: INVITE_TTL_MS,
+    businessId: params.businessId,
     role: params.role,
     name: params.name,
     createdByUserId: params.actorId,
@@ -103,7 +105,7 @@ async function sendInvitationEmail(params: {
       expiresInHours: Math.round(INVITE_TTL_MS / (60 * 60 * 1000)),
       message: params.message,
     },
-    { actorId: params.actorId, entityType: "users", entityId: null },
+    { businessId: params.businessId, actorId: params.actorId, entityType: "users", entityId: null },
   );
 }
 
@@ -154,6 +156,7 @@ export async function createInvitationAction(
     inviterName: actor.name,
     message: input.message || null,
     actorId: actor.id,
+    businessId: actor.businessId,
   });
 
   await recordAudit({
@@ -172,7 +175,15 @@ export async function resendInvitationAction(invitationId: string): Promise<void
   const actor = await requirePermission("manage_team");
 
   const invite = await findAccountTokenById(invitationId);
-  if (!invite || invite.kind !== "invite" || invite.usedAt || invite.revokedAt) {
+  // A mismatched business_id reads identically to "no longer pending" — an
+  // owner must not learn that an id belongs to another business's invitation.
+  if (
+    !invite ||
+    invite.kind !== "invite" ||
+    invite.usedAt ||
+    invite.revokedAt ||
+    invite.businessId !== actor.businessId
+  ) {
     throw new Error("That invitation is no longer pending.");
   }
 
@@ -193,6 +204,7 @@ export async function resendInvitationAction(invitationId: string): Promise<void
     inviterName: actor.name,
     message: null,
     actorId: actor.id,
+    businessId: actor.businessId,
   });
 
   await recordAudit({
@@ -208,7 +220,9 @@ export async function revokeInvitationAction(invitationId: string): Promise<void
   const actor = await requirePermission("manage_team");
 
   const invite = await findAccountTokenById(invitationId);
-  if (!invite || invite.kind !== "invite") return;
+  // Same "acts like not found" rule as above — an id from another business
+  // silently no-ops rather than confirming it exists.
+  if (!invite || invite.kind !== "invite" || invite.businessId !== actor.businessId) return;
 
   await revokeAccountToken(invite.id);
 
@@ -247,7 +261,7 @@ export async function acceptInvitationAction(
   }
 
   const invite = await findActiveAccountToken(parsed.data.token, "invite");
-  if (!invite || !isInvitableRole(invite.role)) {
+  if (!invite || !isInvitableRole(invite.role) || !invite.businessId) {
     return { status: "error", message: "This invitation link is invalid or has expired. Ask the owner to send a new one." };
   }
 
@@ -265,6 +279,9 @@ export async function acceptInvitationAction(
       const [row] = await tx
         .insert(users)
         .values({
+          // The invitation's own business, captured when the owner sent it —
+          // never anything the invitee's request could name or choose.
+          businessId: invite.businessId as string,
           name: displayName,
           email: invite.email,
           role: invite.role as InvitableRole,

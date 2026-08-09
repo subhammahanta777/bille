@@ -116,7 +116,7 @@ export async function requestPasswordResetAction(
           expiresInMinutes: Math.round(RESET_TTL_MS / (60 * 1000)),
           requestedFromIp: ipAddress,
         },
-        { actorId: user.id, entityType: "users", entityId: user.id },
+        { businessId: user.businessId, actorId: user.id, entityType: "users", entityId: user.id },
       );
     }
   }
@@ -178,7 +178,7 @@ export async function confirmPasswordResetAction(
         deviceLabel: describeUserAgent(userAgent),
         ipAddress,
       },
-      { actorId: user.id, entityType: "users", entityId: user.id },
+      { businessId: user.businessId, actorId: user.id, entityType: "users", entityId: user.id },
     );
   } catch (error) {
     console.error("Could not send the password-reset security notice.", error);
@@ -242,7 +242,12 @@ export async function changeOwnPasswordAction(
         deviceLabel: describeUserAgent(userAgent),
         ipAddress,
       },
-      { actorId: context.user.id, entityType: "users", entityId: context.user.id },
+      {
+        businessId: context.user.businessId,
+        actorId: context.user.id,
+        entityType: "users",
+        entityId: context.user.id,
+      },
     );
   } catch (error) {
     console.error("Could not send the password-change security notice.", error);

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { Card, CardHeader, EmptyState, PageHeader, TextLink } from "@/components/ui";
-import { currentUserCan } from "@/lib/auth";
+import { currentUserCan, requireUser } from "@/lib/auth";
 import { getDocumentDetail } from "@/lib/documents/queries";
 import { DOCUMENT_TYPE_META } from "@/lib/documents/types";
 import { resolveBrand } from "@/lib/email/brand";
@@ -32,6 +32,7 @@ export interface SendDocumentViewProps {
  * component, one place the preview and the outgoing email can possibly agree.
  */
 export async function SendDocumentView({ documentId, backHref }: SendDocumentViewProps) {
+  const user = await requireUser();
   const canSend = await currentUserCan("send_document");
   if (!canSend) {
     return (
@@ -47,7 +48,7 @@ export async function SendDocumentView({ documentId, backHref }: SendDocumentVie
   if (!document) notFound();
 
   const meta = DOCUMENT_TYPE_META[document.documentType];
-  const settingsRow = await readSettingsRow();
+  const settingsRow = await readSettingsRow(user.businessId);
   const brand = resolveBrand(settingsRow);
 
   if (document.status === "cancelled") {

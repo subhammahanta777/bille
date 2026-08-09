@@ -96,7 +96,10 @@ describe("export row generators — RBAC at the data layer", () => {
 
 describe("export row generators — permitted access reaches the database", () => {
   it("yields mapped rows once export_data is granted", async () => {
-    state.requirePermission.mockResolvedValueOnce({ role: "accountant" });
+    state.requirePermission.mockResolvedValueOnce({
+      role: "accountant",
+      businessId: "99999999-9999-9999-9999-999999999999",
+    });
 
     const now = new Date("2026-01-01T00:00:00.000Z");
     const page = [
@@ -132,6 +135,8 @@ describe("export row generators — permitted access reaches the database", () =
       select: () => chain,
       from: () => chain,
       leftJoin: () => chain,
+      innerJoin: () => chain,
+      where: () => chain,
       orderBy: () => chain,
       limit: () => chain,
       offset: () => chain,

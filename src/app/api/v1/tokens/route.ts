@@ -36,14 +36,15 @@ function publicView(record: Awaited<ReturnType<typeof listApiTokens>>[number]) {
 }
 
 export async function GET(): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
   }
 
-  const tokens = await listApiTokens();
+  const tokens = await listApiTokens(user.businessId);
   return NextResponse.json({ data: tokens.map(publicView) });
 }
 
@@ -76,6 +77,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const { record, token } = await createApiToken({
+    businessId: user.businessId,
     name,
     scopes,
     createdByUserId: user.id,

@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 export default async function EditDocumentPage({
   params,
 }: PageProps<"/documents/[documentId]/edit">) {
-  await requirePermission("edit_document");
+  const user = await requirePermission("edit_document");
 
   const { documentId } = await params;
   const loaded = await getDocumentForEditing(documentId);
@@ -37,7 +37,9 @@ export default async function EditDocumentPage({
     listClientOptions(),
     getDocumentDefaults(),
     getProductsForPicker({ limit: 100, currency: document.currency }),
-    document.number ? Promise.resolve(document.number) : peekNextNumber(document.documentType),
+    document.number
+      ? Promise.resolve(document.number)
+      : peekNextNumber(document.documentType, user.businessId),
     currentUserCan("send_document"),
   ]);
 

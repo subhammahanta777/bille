@@ -33,7 +33,7 @@ export async function GET(
 
   const { view } = access.model;
   const typeMeta = DOCUMENT_TYPE_META[view.documentType];
-  const options = await getPublicPaymentOptions();
+  const options = await getPublicPaymentOptions(access.businessId);
 
   if (!options.paypal.configured || !options.paypal.email) return notFound();
   if (!typeMeta.billable || view.totals.balanceDue.amount <= 0) return notFound();

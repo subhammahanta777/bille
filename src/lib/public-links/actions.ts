@@ -18,7 +18,12 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { documents } from "@/db/schema";
 import { env } from "@/env";
-import { isAuthorizationError, requirePermission } from "@/lib/auth";
+import {
+  assertOwnedByCurrentBusiness,
+  isAuthorizationError,
+  isResourceNotFoundError,
+  requirePermission,
+} from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
 import { isUuid } from "@/lib/documents/types";
 
@@ -51,11 +56,19 @@ export async function createPublicLinkAction(
   if (!isUuid(documentId)) return { ok: false, message: "Unknown document." };
 
   const [document] = await db
-    .select({ status: documents.status })
+    .select({ status: documents.status, businessId: documents.businessId })
     .from(documents)
     .where(eq(documents.id, documentId))
     .limit(1);
   if (!document) return { ok: false, message: "That document could not be found." };
+  try {
+    await assertOwnedByCurrentBusiness(document.businessId);
+  } catch (error) {
+    if (isResourceNotFoundError(error)) {
+      return { ok: false, message: "That document could not be found." };
+    }
+    throw error;
+  }
   if (document.status === "draft") {
     return { ok: false, message: "Issue this document before sharing a link to it." };
   }
@@ -99,7 +112,7 @@ export async function respondToEstimateAction(
   if (!grant) throw new Error("This link is no longer valid.");
 
   const [document] = await db
-    .select({ id: documents.id, documentType: documents.documentType, status: documents.status })
+    .select({ id: documents.id, businessId: documents.businessId, documentType: documents.documentType, status: documents.status })
     .from(documents)
     .where(eq(documents.id, grant.documentId))
     .limit(1);
@@ -121,6 +134,7 @@ export async function respondToEstimateAction(
     .where(eq(documents.id, document.id));
 
   await recordAudit({
+    businessId: document.businessId,
     entityType: "documents",
     entityId: document.id,
     action: "status_changed",

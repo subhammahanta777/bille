@@ -25,6 +25,8 @@ export interface ApiAuthContext {
   scopes: ApiScope[];
   /** The user who created this token, credited on every audit entry the request writes. */
   userId: string | null;
+  /** The business this token was issued for. Every query a route makes must filter by this. */
+  businessId: string;
 }
 
 export type ApiAuthResult =
@@ -43,6 +45,7 @@ function toContext(record: ApiTokenRecord): ApiAuthContext {
     tokenName: record.name,
     scopes: record.scopes.filter(isApiScope),
     userId: record.createdByUserId,
+    businessId: record.businessId,
   };
 }
 

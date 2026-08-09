@@ -59,11 +59,12 @@ export async function recordVerifiedPayment(
       .from(payments)
       .where(and(eq(payments.documentId, document.id), eq(payments.reference, input.reference)))
       .limit(1);
-    if (existing) return { ok: true as const, alreadyRecorded: true };
+    if (existing) return { ok: true as const, alreadyRecorded: true, businessId: document.businessId };
 
     const amount = fromMajor(input.amountMajor, document.currency);
 
     await tx.insert(payments).values({
+      businessId: document.businessId,
       documentId: document.id,
       amount: amount.amount,
       currency: document.currency,
@@ -96,11 +97,12 @@ export async function recordVerifiedPayment(
       })
       .where(eq(documents.id, document.id));
 
-    return { ok: true as const, alreadyRecorded: false };
+    return { ok: true as const, alreadyRecorded: false, businessId: document.businessId };
   });
 
   if (result.ok && !result.alreadyRecorded) {
     await recordAudit({
+      businessId: result.businessId,
       entityType: "documents",
       entityId: input.documentId,
       action: "payment_recorded",
@@ -110,5 +112,5 @@ export async function recordVerifiedPayment(
     });
   }
 
-  return result;
+  return result.ok ? { ok: true, alreadyRecorded: result.alreadyRecorded } : result;
 }

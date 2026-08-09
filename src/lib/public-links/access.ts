@@ -12,6 +12,10 @@ import "server-only";
  * no permission.
  */
 
+import { eq } from "drizzle-orm";
+
+import { db } from "@/db/client";
+import { documents } from "@/db/schema";
 import { buildDocumentRenderModel } from "@/lib/render/view";
 import type { DocumentRenderModel } from "@/lib/render/types";
 
@@ -19,6 +23,13 @@ import { verifyPublicLinkToken } from "./token";
 
 export interface PublicDocumentAccess {
   documentId: string;
+  /**
+   * The document's owning tenant, resolved from the document row itself —
+   * there is no session on this path, so this (not `currentBusinessId()`) is
+   * what every downstream tenant-scoped lookup (settings, payments) must
+   * filter by.
+   */
+  businessId: string;
   model: DocumentRenderModel;
 }
 
@@ -28,6 +39,16 @@ export async function resolvePublicDocument(
   const grant = verifyPublicLinkToken(token);
   if (!grant) return null;
 
+  // `DocumentRenderModel` carries no `businessId` (it's render/view.ts's
+  // shape, out of scope here), so it's fetched directly off the one row the
+  // token names.
+  const [row] = await db
+    .select({ businessId: documents.businessId })
+    .from(documents)
+    .where(eq(documents.id, grant.documentId))
+    .limit(1);
+  if (!row) return null;
+
   const model = await buildDocumentRenderModel(grant.documentId);
   if (!model) return null;
 
@@ -36,5 +57,5 @@ export async function resolvePublicDocument(
   // minting side — must not show it.
   if (model.view.status === "draft") return null;
 
-  return { documentId: grant.documentId, model };
+  return { documentId: grant.documentId, businessId: row.businessId, model };
 }

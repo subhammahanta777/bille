@@ -35,7 +35,7 @@ export async function GET(request: Request): Promise<Response> {
 
   const clientId = url.searchParams.get("clientId") || undefined;
 
-  const result = await listDocumentsApi({ ...page, documentType, status, clientId });
+  const result = await listDocumentsApi(auth.auth.businessId, { ...page, documentType, status, clientId });
   return NextResponse.json(result);
 }
 
@@ -68,7 +68,11 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.ok) return badRequest("Check the submitted fields.", parsed.issues);
 
   try {
-    const created = await createDocumentApi(parsed.data, { issue, actorUserId: auth.auth.userId });
+    const created = await createDocumentApi(
+      parsed.data,
+      { issue, actorUserId: auth.auth.userId },
+      auth.auth.businessId,
+    );
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
     if (error instanceof DocumentCreateError) return badRequest(error.message);

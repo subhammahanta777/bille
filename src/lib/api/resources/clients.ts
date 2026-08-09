@@ -28,8 +28,12 @@ export interface ListClientsOptions extends PageParams {
   archived?: boolean;
 }
 
-export async function listClientsApi(options: ListClientsOptions): Promise<Page<Client>> {
+export async function listClientsApi(
+  businessId: string,
+  options: ListClientsOptions,
+): Promise<Page<Client>> {
   const conditions = [
+    eq(clients.businessId, businessId),
     options.archived === undefined ? undefined : eq(clients.isArchived, options.archived),
     options.search
       ? or(
@@ -39,7 +43,7 @@ export async function listClientsApi(options: ListClientsOptions): Promise<Page<
       : undefined,
   ].filter((c): c is NonNullable<typeof c> => c !== undefined);
 
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = and(...conditions);
 
   const [rows, [totalRow]] = await Promise.all([
     db
@@ -55,8 +59,12 @@ export async function listClientsApi(options: ListClientsOptions): Promise<Page<
   return paginate(rows, options, totalRow?.value ?? 0);
 }
 
-export async function getClientApi(id: string): Promise<Client | null> {
-  const [row] = await db.select().from(clients).where(eq(clients.id, id)).limit(1);
+export async function getClientApi(id: string, businessId: string): Promise<Client | null> {
+  const [row] = await db
+    .select()
+    .from(clients)
+    .where(and(eq(clients.id, id), eq(clients.businessId, businessId)))
+    .limit(1);
   return row ?? null;
 }
 
@@ -80,8 +88,12 @@ export function parseClientInput(payload: unknown): { ok: true; data: ClientInpu
 export async function createClientApi(
   input: ClientInput,
   actor: { userId: string | null },
+  businessId: string,
 ): Promise<Client> {
-  const [created] = await db.insert(clients).values(clientColumnValues(input)).returning();
+  const [created] = await db
+    .insert(clients)
+    .values({ ...clientColumnValues(input), businessId })
+    .returning();
   if (!created) throw new Error("The client could not be created.");
 
   await recordAudit({
@@ -99,11 +111,12 @@ export async function updateClientApi(
   id: string,
   input: ClientInput,
   actor: { userId: string | null },
+  businessId: string,
 ): Promise<Client | null> {
   const [updated] = await db
     .update(clients)
     .set({ ...clientColumnValues(input), updatedAt: new Date() })
-    .where(eq(clients.id, id))
+    .where(and(eq(clients.id, id), eq(clients.businessId, businessId)))
     .returning();
   if (!updated) return null;
 
@@ -122,11 +135,19 @@ export async function updateClientApi(
 export async function archiveClientApi(
   id: string,
   actor: { userId: string | null },
+  businessId: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  const [existing] = await db.select({ id: clients.id }).from(clients).where(eq(clients.id, id)).limit(1);
+  const [existing] = await db
+    .select({ id: clients.id })
+    .from(clients)
+    .where(and(eq(clients.id, id), eq(clients.businessId, businessId)))
+    .limit(1);
   if (!existing) return { ok: false, message: "That client could not be found." };
 
-  await db.update(clients).set({ isArchived: true, updatedAt: new Date() }).where(eq(clients.id, id));
+  await db
+    .update(clients)
+    .set({ isArchived: true, updatedAt: new Date() })
+    .where(and(eq(clients.id, id), eq(clients.businessId, businessId)));
 
   await recordAudit({
     entityType: "clients",
@@ -140,11 +161,11 @@ export async function archiveClientApi(
 }
 
 /** True when at least one document references this client (informational only). */
-export async function clientHasDocuments(id: string): Promise<boolean> {
+export async function clientHasDocuments(id: string, businessId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: documents.id })
     .from(documents)
-    .where(eq(documents.clientId, id))
+    .where(and(eq(documents.clientId, id), eq(documents.businessId, businessId)))
     .limit(1);
   return Boolean(row);
 }

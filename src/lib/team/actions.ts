@@ -20,7 +20,7 @@
  */
 
 import { refresh } from "next/cache";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db/client";
@@ -30,7 +30,6 @@ import {
   getSession,
   isAuthorizationError,
   requirePermission,
-  requireUser,
   type AuthUser,
 } from "@/lib/auth";
 import { authenticate, changePassword } from "@/lib/auth/credentials";
@@ -64,12 +63,14 @@ function failed(message: string, fieldErrors?: Record<string, string>): TeamForm
   return { status: "error", message, fieldErrors };
 }
 
-/** Active owners other than `exceptUserId`. */
-async function otherActiveOwners(exceptUserId: string): Promise<number> {
+/** Active owners in `businessId` other than `exceptUserId`. */
+async function otherActiveOwners(businessId: string, exceptUserId: string): Promise<number> {
   const [row] = await db
     .select({ value: sql<number>`count(*)::int` })
     .from(users)
-    .where(sql`${users.role} = 'owner' and ${users.isActive} and ${users.id} <> ${exceptUserId}`);
+    .where(
+      sql`${users.businessId} = ${businessId} and ${users.role} = 'owner' and ${users.isActive} and ${users.id} <> ${exceptUserId}`,
+    );
   return row?.value ?? 0;
 }
 
@@ -126,6 +127,7 @@ export async function inviteMemberAction(
   const [created] = await db
     .insert(users)
     .values({
+      businessId: actor.businessId,
       name: input.name,
       email: input.email,
       role: input.role,
@@ -180,7 +182,11 @@ export async function updateMemberAction(
 
   const input = parsed.data;
 
-  const [target] = await db.select().from(users).where(eq(users.id, input.userId)).limit(1);
+  const [target] = await db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, input.userId), eq(users.businessId, actor.businessId)))
+    .limit(1);
   if (!target) return failed("That account no longer exists.");
 
   if (target.id === actor.id && (input.role !== target.role || !input.isActive)) {
@@ -190,7 +196,7 @@ export async function updateMemberAction(
   }
 
   if (target.role === "owner" && (input.role !== "owner" || !input.isActive)) {
-    if ((await otherActiveOwners(target.id)) === 0) {
+    if ((await otherActiveOwners(actor.businessId, target.id)) === 0) {
       return failed(
         "This is the only active owner. Promote somebody else to owner first, or the account would be left with nobody who can manage it.",
       );
@@ -218,7 +224,7 @@ export async function updateMemberAction(
       permissions,
       updatedAt: new Date(),
     })
-    .where(eq(users.id, input.userId));
+    .where(and(eq(users.id, input.userId), eq(users.businessId, actor.businessId)));
 
   // A deactivated account must lose its live sessions immediately — otherwise
   // the cookie keeps working until it expires. `lookupSessionByToken` also
@@ -245,19 +251,25 @@ export async function updateMemberAction(
 export async function removeMemberAction(userId: string): Promise<void> {
   const actor = await requirePermission("manage_team");
 
-  const [target] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  const [target] = await db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, userId), eq(users.businessId, actor.businessId)))
+    .limit(1);
   if (!target) return;
 
   if (target.id === actor.id) {
     throw new Error("You cannot delete your own account.");
   }
-  if (target.role === "owner" && (await otherActiveOwners(target.id)) === 0) {
+  if (target.role === "owner" && (await otherActiveOwners(actor.businessId, target.id)) === 0) {
     throw new Error("This is the only owner. Promote somebody else first.");
   }
 
   // Sessions cascade with the row; documents and payments keep their history
   // because those foreign keys are `on delete set null`.
-  await db.delete(users).where(eq(users.id, userId));
+  await db
+    .delete(users)
+    .where(and(eq(users.id, userId), eq(users.businessId, actor.businessId)));
 
   await recordAudit({
     entityType: "users",
@@ -353,7 +365,7 @@ export async function resetMemberPasswordAction(
   const [target] = await db
     .select({ email: users.email })
     .from(users)
-    .where(eq(users.id, parsed.data.userId))
+    .where(and(eq(users.id, parsed.data.userId), eq(users.businessId, actor.businessId)))
     .limit(1);
   if (!target) return failed("That account no longer exists.");
 
@@ -377,7 +389,13 @@ export async function resetMemberPasswordAction(
 /** Sign one account out of every device (§3's device/session control). */
 export async function signOutMemberEverywhereAction(userId: string): Promise<number> {
   const actor = await requirePermission("manage_team");
-  await requireUser();
+
+  const [target] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, userId), eq(users.businessId, actor.businessId)))
+    .limit(1);
+  if (!target) return 0;
 
   const removed = await deleteSessionsForUser(userId);
 

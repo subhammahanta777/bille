@@ -16,7 +16,7 @@ export async function GET(
   if (denied) return denied;
 
   const { id } = await context.params;
-  const document = await getDocumentApi(id);
+  const document = await getDocumentApi(id, auth.auth.businessId);
   if (!document) return notFound("That document could not be found.");
   return NextResponse.json(document);
 }

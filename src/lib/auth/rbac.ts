@@ -27,7 +27,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 
-import { getCurrentUser, getSession } from "./session";
+import { currentBusinessId, getCurrentUser, getSession } from "./session";
 import {
   ROLE_LABELS,
   can,
@@ -81,6 +81,29 @@ export class AuthorizationError extends Error {
 
 export function isAuthorizationError(error: unknown): error is AuthorizationError {
   return error instanceof AuthorizationError;
+}
+
+/**
+ * Thrown when a fetched row belongs to a different tenant than the caller's.
+ *
+ * Deliberately **not** `AuthorizationError` (403): a 403 confirms the resource
+ * exists but is off-limits, which itself leaks that some other business's
+ * record is sitting at that id. A cross-tenant lookup must read exactly like a
+ * row that was never there — same status, same message a genuine 404 would
+ * give — so treat this identically to "not found" wherever it's caught (in the
+ * App Router, that usually means calling `notFound()`).
+ */
+export class ResourceNotFoundError extends Error {
+  readonly status = 404;
+
+  constructor(message = "Not found.") {
+    super(message);
+    this.name = "ResourceNotFoundError";
+  }
+}
+
+export function isResourceNotFoundError(error: unknown): error is ResourceNotFoundError {
+  return error instanceof ResourceNotFoundError;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -201,4 +224,27 @@ const DENIAL_MESSAGES: Record<PermissionAction, string> = {
  */
 export async function currentUserCan(action: PermissionAction): Promise<boolean> {
   return can(await getCurrentUser(), action);
+}
+
+/**
+ * The resource-level tenant check, orthogonal to role/permission checks above.
+ *
+ * Call this after fetching *any* row by id and before returning or mutating
+ * it: `const client = await findClient(id); await
+ * assertOwnedByCurrentBusiness(client.businessId);`. It throws
+ * `ResourceNotFoundError` (404-shaped) — never `AuthorizationError` (403) —
+ * because confirming a row exists for a business the caller isn't in is
+ * itself a leak; a wrong-tenant id must look exactly like a nonexistent one,
+ * to both a signed-out prober and a legitimately signed-in user of another
+ * business.
+ *
+ * Backed by the same cached `getSession()` as `currentBusinessId()`, so
+ * calling it in a loop over many fetched rows costs one lookup, not one per
+ * row.
+ */
+export async function assertOwnedByCurrentBusiness(resourceBusinessId: string): Promise<void> {
+  const businessId = await currentBusinessId();
+  if (!businessId || businessId !== resourceBusinessId) {
+    throw new ResourceNotFoundError();
+  }
 }

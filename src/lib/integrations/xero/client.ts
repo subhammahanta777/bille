@@ -34,11 +34,11 @@ export type XeroConnectionState =
   | { configured: true; connected: false }
   | { configured: true; connected: true; tenantId: string; tenantName: string };
 
-export async function getXeroConnectionState(): Promise<XeroConnectionState> {
-  const credentials = await readXeroCredentials();
+export async function getXeroConnectionState(businessId: string): Promise<XeroConnectionState> {
+  const credentials = await readXeroCredentials(businessId);
   if (!credentials) return { configured: false };
 
-  const tokenSet = await readXeroTokenSet();
+  const tokenSet = await readXeroTokenSet(businessId);
   if (!tokenSet) return { configured: true, connected: false };
 
   return {
@@ -55,18 +55,18 @@ export interface XeroConnection {
 }
 
 /** `null` when Xero has no stored credentials or has never completed the OAuth handshake. */
-export async function getXeroClient(): Promise<XeroConnection | null> {
-  const credentials = await readXeroCredentials();
+export async function getXeroClient(businessId: string): Promise<XeroConnection | null> {
+  const credentials = await readXeroCredentials(businessId);
   if (!credentials) return null;
 
-  let tokenSet = await readXeroTokenSet();
+  let tokenSet = await readXeroTokenSet(businessId);
   if (!tokenSet) return null;
 
   const client = new XeroClient();
 
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (tokenSet.expiresAt - REFRESH_SKEW_SECONDS <= nowSeconds) {
-    tokenSet = await refresh(client, credentials.clientId, credentials.clientSecret, tokenSet);
+    tokenSet = await refresh(businessId, client, credentials.clientId, credentials.clientSecret, tokenSet);
   } else {
     client.setTokenSet({
       access_token: tokenSet.accessToken,
@@ -80,6 +80,7 @@ export async function getXeroClient(): Promise<XeroConnection | null> {
 }
 
 async function refresh(
+  businessId: string,
   client: XeroClient,
   clientId: string,
   clientSecret: string,
@@ -95,6 +96,6 @@ async function refresh(
     idToken: refreshed.id_token ?? previous.idToken,
   };
 
-  await writeXeroTokenSet(next);
+  await writeXeroTokenSet(businessId, next);
   return next;
 }

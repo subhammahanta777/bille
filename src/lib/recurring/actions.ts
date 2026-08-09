@@ -27,7 +27,7 @@ import {
   recurringInvoices,
   type StoredTaxBreakdownRow,
 } from "@/db/schema";
-import { requirePermission } from "@/lib/auth";
+import { requirePermission, ResourceNotFoundError } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
 import { allocateNumber } from "@/lib/documents/numbering";
 import { add } from "@/lib/money/money";
@@ -52,13 +52,19 @@ export async function generateDueInvoices(): Promise<GenerationResult> {
   const due = await db
     .select({ id: recurringInvoices.id })
     .from(recurringInvoices)
-    .where(and(eq(recurringInvoices.isActive, true), lte(recurringInvoices.nextRunDate, today)))
+    .where(
+      and(
+        eq(recurringInvoices.businessId, user.businessId),
+        eq(recurringInvoices.isActive, true),
+        lte(recurringInvoices.nextRunDate, today),
+      ),
+    )
     .orderBy(asc(recurringInvoices.nextRunDate));
 
   const documentIds: string[] = [];
 
   for (const row of due) {
-    const created = await db.transaction((tx) => generateOne(tx, row.id, user.id));
+    const created = await db.transaction((tx) => generateOne(tx, row.id, user.id, user.businessId));
     if (created) documentIds.push(created);
   }
 
@@ -93,7 +99,7 @@ export async function generateRecurringNowAction(
   if (!isUuid(recurringInvoiceId)) throw new Error("Unknown recurring invoice.");
 
   const documentId = await db.transaction((tx) =>
-    generateOne(tx, recurringInvoiceId, user.id, { force: true }),
+    generateOne(tx, recurringInvoiceId, user.id, user.businessId, { force: true }),
   );
 
   if (documentId) {
@@ -121,13 +127,24 @@ export async function setRecurringActiveAction(
   recurringInvoiceId: string,
   isActive: boolean,
 ): Promise<void> {
-  await requirePermission("edit_document");
+  const user = await requirePermission("edit_document");
   if (!isUuid(recurringInvoiceId)) throw new Error("Unknown recurring invoice.");
 
-  await db
+  // A cross-tenant id must fail exactly like a nonexistent one: the WHERE
+  // clause itself excludes other businesses' rows, so a mismatched id simply
+  // updates nothing rather than ever touching another tenant's definition.
+  const [updated] = await db
     .update(recurringInvoices)
     .set({ isActive, updatedAt: new Date() })
-    .where(eq(recurringInvoices.id, recurringInvoiceId));
+    .where(
+      and(
+        eq(recurringInvoices.id, recurringInvoiceId),
+        eq(recurringInvoices.businessId, user.businessId),
+      ),
+    )
+    .returning({ id: recurringInvoices.id });
+
+  if (!updated) throw new ResourceNotFoundError();
 
   await recordAudit({
     entityType: "recurring_invoices",
@@ -151,12 +168,17 @@ async function generateOne(
   tx: Transaction,
   recurringInvoiceId: string,
   userId: string,
+  businessId: string,
   options: { force?: boolean } = {},
 ): Promise<string | null> {
   const [definition] = await tx
     .select()
     .from(recurringInvoices)
-    .where(eq(recurringInvoices.id, recurringInvoiceId))
+    // Scoped by business here too (not just by the caller's due-list query):
+    // generateRecurringNowAction passes a caller-supplied id straight
+    // through, so a cross-tenant id must resolve to nothing rather than
+    // another business's definition.
+    .where(and(eq(recurringInvoices.id, recurringInvoiceId), eq(recurringInvoices.businessId, businessId)))
     .limit(1);
 
   if (!definition) return null;
@@ -190,11 +212,12 @@ async function generateOne(
     taxAmount: row.tax.amount,
   }));
 
-  const allocated = definition.autoSend ? await allocateNumber("invoice", tx) : null;
+  const allocated = definition.autoSend ? await allocateNumber("invoice", businessId, tx) : null;
 
   const [created] = await tx
     .insert(documents)
     .values({
+      businessId,
       documentType: "invoice",
       clientId: definition.clientId,
       status: definition.autoSend ? "unpaid" : "draft",

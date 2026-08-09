@@ -29,6 +29,7 @@ type Db = Database | Transaction;
 
 /** Has this exact rule (by offset) already fired for this document? */
 export async function reminderAlreadySent(
+  businessId: string,
   documentId: string,
   offsetDays: number,
   conn: Db = db,
@@ -38,6 +39,7 @@ export async function reminderAlreadySent(
     .from(auditLog)
     .where(
       and(
+        eq(auditLog.businessId, businessId),
         eq(auditLog.entityType, REMINDER_ENTITY_TYPE),
         eq(auditLog.entityId, documentId),
         eq(auditLog.action, "sent"),
@@ -49,6 +51,7 @@ export async function reminderAlreadySent(
 }
 
 export interface RecordReminderSentInput {
+  businessId: string;
   documentId: string;
   /** The rule that fired, or `null` for a manual "send now". */
   rule: ReminderRule | null;
@@ -60,6 +63,7 @@ export interface RecordReminderSentInput {
 export async function recordReminderSent(input: RecordReminderSentInput, conn: Db = db): Promise<void> {
   await recordAudit(
     {
+      businessId: input.businessId,
       entityType: REMINDER_ENTITY_TYPE,
       entityId: input.documentId,
       action: "sent",
@@ -90,7 +94,7 @@ export interface ReminderHistoryEntry {
 
 /** Every reminder recorded for one document, newest first. No RBAC guard —
  * callers (the settings/document actions) check `view_document` themselves. */
-export async function listReminderHistory(documentId: string): Promise<ReminderHistoryEntry[]> {
+export async function listReminderHistory(businessId: string, documentId: string): Promise<ReminderHistoryEntry[]> {
   const rows = await db
     .select({
       id: auditLog.id,
@@ -101,7 +105,7 @@ export async function listReminderHistory(documentId: string): Promise<ReminderH
     })
     .from(auditLog)
     .leftJoin(users, eq(users.id, auditLog.userId))
-    .where(and(eq(auditLog.entityType, REMINDER_ENTITY_TYPE), eq(auditLog.entityId, documentId)))
+    .where(and(eq(auditLog.businessId, businessId), eq(auditLog.entityType, REMINDER_ENTITY_TYPE), eq(auditLog.entityId, documentId)))
     .orderBy(desc(auditLog.createdAt));
 
   return rows.map((row) => {

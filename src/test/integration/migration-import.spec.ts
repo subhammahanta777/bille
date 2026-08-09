@@ -51,12 +51,14 @@ function payload(clientsCsv: string, docsCsv: string) {
 }
 
 describe("migration importer", () => {
+  let businessId: string;
   const issuedDate = isoDateOffset(-10);
   const dueDate = isoDateOffset(-5); // in the past — the unpaid invoice should land as overdue
   const input = payload(CLIENTS_CSV, documentsCsv(issuedDate, dueDate));
 
   beforeEach(async () => {
     const owner = await createUser({ role: "owner" });
+    businessId = owner.businessId;
     await signInAs(owner.id);
   });
 
@@ -128,7 +130,7 @@ describe("migration importer", () => {
     await commitMigrationAction(input);
 
     // INV-0043 is the higher of the two imported numbers.
-    const allocated = await allocateNumber("invoice");
+    const allocated = await allocateNumber("invoice", businessId);
     expect(allocated.sequenceValue).toBe(44);
   });
 

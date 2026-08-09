@@ -14,7 +14,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
-import { settings, SETTINGS_ROW_ID } from "@/db/schema";
+import { settings } from "@/db/schema";
 
 export interface PublicPaymentOptions {
   bankTransfer: boolean;
@@ -31,8 +31,8 @@ export interface PublicPaymentOptions {
   paypal: { accepted: boolean; configured: boolean; email: string | null };
 }
 
-export async function getPublicPaymentOptions(): Promise<PublicPaymentOptions> {
-  const [row] = await db.select().from(settings).where(eq(settings.id, SETTINGS_ROW_ID)).limit(1);
+export async function getPublicPaymentOptions(businessId: string): Promise<PublicPaymentOptions> {
+  const [row] = await db.select().from(settings).where(eq(settings.businessId, businessId)).limit(1);
 
   return {
     bankTransfer: row?.acceptsBankTransfer ?? false,

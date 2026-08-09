@@ -19,7 +19,7 @@ export async function GET(request: Request): Promise<Response> {
   const activeParam = url.searchParams.get("active");
   const active = activeParam === null ? undefined : activeParam === "true";
 
-  const result = await listProductsApi({ ...page, search, active });
+  const result = await listProductsApi(auth.auth.businessId, { ...page, search, active });
   return NextResponse.json(result);
 }
 
@@ -39,6 +39,6 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = parseProductInput(payload);
   if (!parsed.ok) return badRequest("Check the submitted fields.", parsed.issues);
 
-  const created = await createProductApi(parsed.data, { userId: auth.auth.userId });
+  const created = await createProductApi(parsed.data, { userId: auth.auth.userId }, auth.auth.businessId);
   return NextResponse.json(created, { status: 201 });
 }

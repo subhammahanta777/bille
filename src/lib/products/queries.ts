@@ -15,7 +15,7 @@ import "server-only";
 import { and, asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import { db } from "@/db/client";
-import { products, settings, SETTINGS_ROW_ID } from "@/db/schema";
+import { products, settings } from "@/db/schema";
 import { AuthorizationError, can, requireUser } from "@/lib/auth/rbac";
 import { money, toMajorString } from "@/lib/money/money";
 
@@ -103,11 +103,11 @@ export interface ProductListQuery {
  * pager and to tell "no products yet" apart from "no products match".
  */
 export async function listProducts(query: ProductListQuery = {}): Promise<ProductListPage> {
-  await requireUser();
+  const user = await requireUser();
 
   const status = query.status ?? DEFAULT_STATUS_FILTER;
   const pageSize = Math.min(Math.max(query.pageSize ?? PRODUCTS_PAGE_SIZE, 1), 200);
-  const where = productListCondition(query.search, status);
+  const where = productListCondition(user.businessId, query.search, status);
 
   const [{ value: total }] = await db
     .select({ value: count() })
@@ -127,7 +127,10 @@ export async function listProducts(query: ProductListQuery = {}): Promise<Produc
 
   // Cheap enough to always ask: the empty state has to say something different
   // when the catalogue is genuinely empty than when a filter hid everything.
-  const [{ value: totalUnfiltered }] = await db.select({ value: count() }).from(products);
+  const [{ value: totalUnfiltered }] = await db
+    .select({ value: count() })
+    .from(products)
+    .where(eq(products.businessId, user.businessId));
 
   return {
     rows: rows.map(toListRow),
@@ -141,11 +144,15 @@ export async function listProducts(query: ProductListQuery = {}): Promise<Produc
 
 /** A single catalogue entry, or null when the id does not exist. */
 export async function getProductById(id: string): Promise<ProductRecord | null> {
-  await requireUser();
+  const user = await requireUser();
 
   if (!isUuid(id)) return null;
 
-  const [row] = await db.select(listColumns).from(products).where(eq(products.id, id)).limit(1);
+  const [row] = await db
+    .select(listColumns)
+    .from(products)
+    .where(and(eq(products.id, id), eq(products.businessId, user.businessId)))
+    .limit(1);
   if (!row) return null;
 
   return { ...toListRow(row), createdAt: row.createdAt };
@@ -194,10 +201,13 @@ export async function getProductsForPicker(
 
   // An explicit id list is a resolution request, not a search: it ignores both
   // the search term and the active filter, so a line saved against a product
-  // that has since been retired still resolves to its name.
+  // that has since been retired still resolves to its name. Either branch is
+  // still scoped to the caller's business — a saved line can never resolve a
+  // product id belonging to someone else's catalogue.
   const where = resolvingIds
-    ? inArray(products.id, ids)
+    ? and(inArray(products.id, ids), eq(products.businessId, user.businessId))
     : and(
+        eq(products.businessId, user.businessId),
         productSearchCondition(query.search),
         productStatusCondition(query.includeInactive ? "all" : "active"),
       );
@@ -251,12 +261,13 @@ function toPickerOption(row: RawRow, wantedCurrency: string | null): ProductPick
 
 /**
  * Currency and tax rate a brand-new catalogue entry should start from, read from
- * the single `settings` row. Falls back to the column defaults when the settings
- * row has not been created yet (a fresh install, before the setup wizard runs),
- * so the form is never blocked on configuration.
+ * the caller's business's `settings` row (one row per business, keyed by
+ * `business_id`). Falls back to the column defaults when the settings row has
+ * not been created yet (a fresh install, before the setup wizard runs), so the
+ * form is never blocked on configuration.
  */
 export async function getCatalogueDefaults(): Promise<CatalogueDefaults> {
-  await requireUser();
+  const user = await requireUser();
 
   const [row] = await db
     .select({
@@ -265,7 +276,7 @@ export async function getCatalogueDefaults(): Promise<CatalogueDefaults> {
       taxRates: settings.taxRates,
     })
     .from(settings)
-    .where(eq(settings.id, SETTINGS_ROW_ID))
+    .where(eq(settings.businessId, user.businessId))
     .limit(1);
 
   const currency = normaliseCurrency(row?.currency) ?? "GBP";
@@ -285,11 +296,12 @@ export async function getCatalogueDefaults(): Promise<CatalogueDefaults> {
  * offer them even when they are outside the common list.
  */
 export async function listCatalogueCurrencies(): Promise<string[]> {
-  await requireUser();
+  const user = await requireUser();
 
   const rows = await db
     .selectDistinct({ currency: products.currency })
     .from(products)
+    .where(eq(products.businessId, user.businessId))
     .orderBy(asc(products.currency));
 
   return rows.map((row) => row.currency).filter((value): value is string => Boolean(value));
@@ -297,12 +309,12 @@ export async function listCatalogueCurrencies(): Promise<string[]> {
 
 /** Most recently touched entries — for a future dashboard tile and for tests. */
 export async function listRecentProducts(limit = 5): Promise<ProductListRow[]> {
-  await requireUser();
+  const user = await requireUser();
 
   const rows = await db
     .select(listColumns)
     .from(products)
-    .where(eq(products.isArchived, false))
+    .where(and(eq(products.isArchived, false), eq(products.businessId, user.businessId)))
     .orderBy(desc(products.updatedAt))
     .limit(Math.min(Math.max(limit, 1), 50));
 

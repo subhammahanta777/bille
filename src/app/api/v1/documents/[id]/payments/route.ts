@@ -21,7 +21,7 @@ export async function GET(
   if (denied) return denied;
 
   const { id } = await context.params;
-  const payments = await listPaymentsApi(id);
+  const payments = await listPaymentsApi(id, auth.auth.businessId);
   return NextResponse.json({ data: payments });
 }
 
@@ -48,7 +48,7 @@ export async function POST(
   if (!parsed.ok) return badRequest("Check the submitted fields.", parsed.issues);
 
   try {
-    const payment = await recordPaymentApi(parsed.data, { userId: auth.auth.userId });
+    const payment = await recordPaymentApi(parsed.data, { userId: auth.auth.userId }, auth.auth.businessId);
     return NextResponse.json(payment, { status: 201 });
   } catch (error) {
     if (error instanceof PaymentRecordError) return badRequest(error.message);

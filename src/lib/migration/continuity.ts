@@ -29,11 +29,12 @@ export async function continuityAnchorFor(
   number: string,
   issueDateIso: string,
   conn: Db,
+  businessId: string,
 ): Promise<ContinuityAnchor | null> {
   const sequenceValue = extractSequenceValue(number);
   if (sequenceValue === null) return null;
 
-  const scheme = await schemeFor(documentType, conn);
+  const scheme = await schemeFor(documentType, businessId, conn);
   const periodKey = periodKeyFor(scheme, new Date(`${issueDateIso}T00:00:00Z`));
   return { documentType, periodKey, sequenceValue };
 }
@@ -50,13 +51,14 @@ export async function advanceSequence(
   periodKey: string,
   atLeast: number,
   conn: Db,
+  businessId: string,
 ): Promise<void> {
   if (atLeast <= 0) return;
   await conn
     .insert(numberingSequences)
-    .values({ documentType, periodKey, lastValue: atLeast })
+    .values({ businessId, documentType, periodKey, lastValue: atLeast })
     .onConflictDoUpdate({
-      target: [numberingSequences.documentType, numberingSequences.periodKey],
+      target: [numberingSequences.businessId, numberingSequences.documentType, numberingSequences.periodKey],
       set: {
         lastValue: sql`greatest(${numberingSequences.lastValue}, ${atLeast})`,
         updatedAt: new Date(),

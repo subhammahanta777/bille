@@ -57,8 +57,9 @@ function validateRowCounts(input: MigrationInput): string | null {
 export async function previewMigrationAction(
   payload: MigrationInputPayload,
 ): Promise<MigrationActionResult<MigrationPlan>> {
+  let businessId: string;
   try {
-    await requireOwner();
+    businessId = (await requireOwner()).businessId;
   } catch (error) {
     if (isAuthorizationError(error)) return { ok: false, message: authMessage(error) };
     throw error;
@@ -73,7 +74,7 @@ export async function previewMigrationAction(
   const rowCountError = validateRowCounts(input);
   if (rowCountError) return { ok: false, message: rowCountError };
 
-  const plan = await buildMigrationPlan(input, db);
+  const plan = await buildMigrationPlan(input, db, businessId);
   return { ok: true, data: plan };
 }
 
@@ -81,8 +82,11 @@ export async function commitMigrationAction(
   payload: MigrationInputPayload,
 ): Promise<MigrationActionResult<MigrationReport>> {
   let userId: string;
+  let businessId: string;
   try {
-    userId = (await requireOwner()).id;
+    const user = await requireOwner();
+    userId = user.id;
+    businessId = user.businessId;
   } catch (error) {
     if (isAuthorizationError(error)) return { ok: false, message: authMessage(error) };
     throw error;
@@ -98,7 +102,7 @@ export async function commitMigrationAction(
   if (rowCountError) return { ok: false, message: rowCountError };
 
   try {
-    const report = await db.transaction((tx) => commitMigrationPlan(input, tx, userId));
+    const report = await db.transaction((tx) => commitMigrationPlan(input, tx, userId, businessId));
     return { ok: true, data: report };
   } catch (error) {
     console.error("Migration import failed", error);

@@ -89,6 +89,22 @@
  * `src/lib/email/queue.ts` already uses for the optional `ioredis` peer
  * dependency), so this module stays importable — and its pure pieces
  * testable — in a plain Node/vitest process that never touches `server-only`.
+ *
+ * ## Multi-tenant gap (unresolved, on top of the plumbing gap above)
+ *
+ * `generateDueInvoices()` now scopes its due-list to `requirePermission()`'s
+ * caller — one business per call, matching the "every read/write is scoped to
+ * the current business" rule the rest of this codebase follows. A single
+ * global BullMQ repeatable tick calling it once, as this file does, would
+ * therefore only ever generate for whichever one business a minted session
+ * token belongs to — every other tenant's due invoices would silently never
+ * fire. Fixing that needs either a per-business tick (iterate businesses,
+ * mint/impersonate a scope per iteration) or an internal generation path that
+ * takes a business id directly instead of reading it off a session — neither
+ * of which exists yet, and both are blocked on the same missing
+ * `instrumentation.ts` / internal-route plumbing described above. Not fixed
+ * here: it is a second, independent blocker on the same already-blocked path,
+ * not a regression introduced by the business-scoping itself.
  */
 
 import { hoursToMilliseconds } from "date-fns";
@@ -212,6 +228,7 @@ async function autoSendGenerated(documentIds: string[]): Promise<void> {
   const rows = await db
     .select({
       id: documents.id,
+      businessId: documents.businessId,
       documentType: documents.documentType,
       number: documents.number,
       issueDate: documents.issueDate,
@@ -272,6 +289,7 @@ async function autoSendGenerated(documentIds: string[]): Promise<void> {
     }
 
     await queueEmail("document_delivery", row.clientEmail, data, {
+      businessId: row.businessId,
       attachments,
       entityType: "documents",
       entityId: row.id,

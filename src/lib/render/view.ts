@@ -23,7 +23,6 @@ import {
   documents,
   payments,
   settings,
-  SETTINGS_ROW_ID,
   users,
   type Client,
   type Document,
@@ -215,7 +214,7 @@ export async function buildDocumentRenderModel(
     document.clientId
       ? db.select().from(clients).where(eq(clients.id, document.clientId)).limit(1).then((rows) => rows[0] ?? null)
       : Promise.resolve(null),
-    db.select().from(settings).where(eq(settings.id, SETTINGS_ROW_ID)).limit(1).then((rows) => rows[0] ?? null),
+    db.select().from(settings).where(eq(settings.businessId, document.businessId)).limit(1).then((rows) => rows[0] ?? null),
     resolveBranding({ documentId }),
     db.select().from(payments).where(eq(payments.documentId, documentId)),
     document.createdByUserId

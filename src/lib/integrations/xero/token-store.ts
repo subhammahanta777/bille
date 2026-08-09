@@ -27,8 +27,8 @@ interface StoredFile {
   connectedAt: string;
 }
 
-export async function readXeroTokenSet(): Promise<XeroTokenSet | null> {
-  const stored = await readJsonFile<StoredFile>(xeroTokenPath());
+export async function readXeroTokenSet(businessId: string): Promise<XeroTokenSet | null> {
+  const stored = await readJsonFile<StoredFile>(xeroTokenPath(businessId));
   if (!stored) return null;
   return {
     ...stored,
@@ -37,15 +37,15 @@ export async function readXeroTokenSet(): Promise<XeroTokenSet | null> {
   };
 }
 
-export async function writeXeroTokenSet(tokenSet: XeroTokenSet): Promise<void> {
+export async function writeXeroTokenSet(businessId: string, tokenSet: XeroTokenSet): Promise<void> {
   const file: StoredFile = {
     ...tokenSet,
     accessToken: sealSecret(tokenSet.accessToken).value,
     refreshToken: sealSecret(tokenSet.refreshToken).value,
   };
-  await writeJsonFile(xeroTokenPath(), file);
+  await writeJsonFile(xeroTokenPath(businessId), file);
 }
 
-export async function clearXeroTokenSet(): Promise<void> {
-  await deleteJsonFile(xeroTokenPath());
+export async function clearXeroTokenSet(businessId: string): Promise<void> {
+  await deleteJsonFile(xeroTokenPath(businessId));
 }

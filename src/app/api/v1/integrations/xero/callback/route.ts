@@ -26,8 +26,9 @@ function html(title: string, body: string): Response {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  let user;
   try {
-    await requireOwner();
+    user = await requireOwner();
   } catch (error) {
     if (isAuthorizationError(error)) return forbidden(error.message);
     throw error;
@@ -51,7 +52,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
-    await completeXeroOAuth(request.url, expectedState);
+    await completeXeroOAuth(user.businessId, request.url, expectedState);
   } catch (error) {
     const message = error instanceof XeroOAuthError ? error.message : "The connection could not be completed.";
     return html("Xero connection failed", `<h1>Connection not completed</h1><p>${message}</p>`);

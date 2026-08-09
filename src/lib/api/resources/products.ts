@@ -21,13 +21,17 @@ export interface ListProductsOptions extends PageParams {
   active?: boolean;
 }
 
-export async function listProductsApi(options: ListProductsOptions): Promise<Page<Product>> {
+export async function listProductsApi(
+  businessId: string,
+  options: ListProductsOptions,
+): Promise<Page<Product>> {
   const conditions = [
+    eq(products.businessId, businessId),
     options.active === undefined ? undefined : eq(products.isArchived, !options.active),
     options.search ? ilike(products.name, `%${options.search}%`) : undefined,
   ].filter((c): c is NonNullable<typeof c> => c !== undefined);
 
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = and(...conditions);
 
   const [rows, [totalRow]] = await Promise.all([
     db
@@ -43,8 +47,12 @@ export async function listProductsApi(options: ListProductsOptions): Promise<Pag
   return paginate(rows, options, totalRow?.value ?? 0);
 }
 
-export async function getProductApi(id: string): Promise<Product | null> {
-  const [row] = await db.select().from(products).where(eq(products.id, id)).limit(1);
+export async function getProductApi(id: string, businessId: string): Promise<Product | null> {
+  const [row] = await db
+    .select()
+    .from(products)
+    .where(and(eq(products.id, id), eq(products.businessId, businessId)))
+    .limit(1);
   return row ?? null;
 }
 
@@ -83,8 +91,12 @@ function columnValues(input: ProductInput) {
 export async function createProductApi(
   input: ProductInput,
   actor: { userId: string | null },
+  businessId: string,
 ): Promise<Product> {
-  const [created] = await db.insert(products).values(columnValues(input)).returning();
+  const [created] = await db
+    .insert(products)
+    .values({ ...columnValues(input), businessId })
+    .returning();
   if (!created) throw new Error("The product could not be created.");
 
   await recordAudit({
@@ -102,11 +114,12 @@ export async function updateProductApi(
   id: string,
   input: ProductInput,
   actor: { userId: string | null },
+  businessId: string,
 ): Promise<Product | null> {
   const [updated] = await db
     .update(products)
     .set({ ...columnValues(input), updatedAt: new Date() })
-    .where(eq(products.id, id))
+    .where(and(eq(products.id, id), eq(products.businessId, businessId)))
     .returning();
   if (!updated) return null;
 
@@ -124,11 +137,12 @@ export async function updateProductApi(
 export async function archiveProductApi(
   id: string,
   actor: { userId: string | null },
+  businessId: string,
 ): Promise<boolean> {
   const [updated] = await db
     .update(products)
     .set({ isArchived: true, updatedAt: new Date() })
-    .where(eq(products.id, id))
+    .where(and(eq(products.id, id), eq(products.businessId, businessId)))
     .returning({ id: products.id, name: products.name });
   if (!updated) return false;
 

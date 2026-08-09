@@ -1,27 +1,36 @@
 "use server";
 
 /**
- * Owner creation — the one mutation `/setup` performs before the account it
- * is configuring even exists, so it cannot go through `requirePermission`
- * like everything else in this codebase. Its guard is the advisory lock
- * documented on `createOwnerAction` instead. See `./setup.ts` for the pure
- * gate this pairs with.
+ * Business + owner creation — the one mutation `/setup` performs before the
+ * account it is configuring even exists, so it cannot go through
+ * `requirePermission` like everything else in this codebase. Its guard is the
+ * database's own unique index on `lower(users.email)` (see `users_email_unique`
+ * in `@/db/schema`), caught below via `isUniqueViolation`. See `./setup.ts`
+ * for the pure gate this pairs with.
  */
 
-import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db/client";
 import { hashPassword } from "@/db/password";
-import { users } from "@/db/schema";
+import { businesses, users } from "@/db/schema";
 import { env } from "@/env";
 import { record as recordAudit } from "@/lib/audit/log";
 import { createSession } from "@/lib/auth/session";
 import { queueEmail } from "@/lib/email/queue";
 
 import { createOwnerSchema, type AccountFormState } from "./schema";
-import { createAccountToken } from "./store";
+import { createAccountToken, isUniqueViolation } from "./store";
 import { VERIFY_TTL_MS } from "./tokens";
+
+/**
+ * Every new business starts with this placeholder name. Step 2 of the wizard
+ * (`/setup/business`, via `saveBusinessDetailsAction`) immediately overwrites
+ * it — the owner-creation form only asks for the owner's own name/email/
+ * password, not the business name, so `businesses.name` (not-null) needs
+ * *something* to start with.
+ */
+const DEFAULT_BUSINESS_NAME = "My Business";
 
 function text(formData: FormData, name: string): string {
   const value = formData.get(name);
@@ -37,18 +46,15 @@ function fieldErrorsFrom(error: z.ZodError): Record<string, string> {
   return errors;
 }
 
-/** One fixed key: every advisory-lock caller contends for the same slot. */
-const SETUP_LOCK_KEY = 411_411_001;
-
 /**
- * Create the owner account. Only ever succeeds once per installation.
+ * Create a new business plus its owner account. Self-serve signup: this
+ * succeeds for any number of businesses, any number of times — the only
+ * thing it refuses is a second signup with an email that is already
+ * registered (to *any* business; login is by email, not by business).
  *
- * The advisory lock (held for the transaction) is what makes the "zero users"
- * check race-safe: two browsers submitting the wizard at the same instant
- * serialise on the lock instead of both reading "no owner yet" and both
- * inserting one. This is the actual lock; `resolveSetupGate` in `./setup.ts`
- * is the UI-facing read of the same fact and is not itself a security
- * boundary — a hand-crafted POST here still meets this check.
+ * The business and its owner are inserted in one transaction so a failure
+ * partway through (most commonly the email's unique-index violation) never
+ * leaves an orphaned business row with no owner.
  */
 export async function createOwnerAction(
   _previous: AccountFormState,
@@ -72,31 +78,44 @@ export async function createOwnerAction(
   const input = parsed.data;
   const hashedPassword = await hashPassword(input.password);
 
-  const created = await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(${SETUP_LOCK_KEY})`);
+  let created: { id: string; name: string; email: string; businessId: string };
+  try {
+    created = await db.transaction(async (tx) => {
+      const [business] = await tx
+        .insert(businesses)
+        .values({ name: DEFAULT_BUSINESS_NAME })
+        .returning({ id: businesses.id });
+      if (!business) throw new Error("The business could not be created.");
 
-    const [existing] = await tx.select({ id: users.id }).from(users).limit(1);
-    if (existing) return null;
+      const [row] = await tx
+        .insert(users)
+        .values({
+          businessId: business.id,
+          name: input.name,
+          email: input.email,
+          role: "owner",
+          hashedPassword,
+          isActive: true,
+        })
+        .returning({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          businessId: users.businessId,
+        });
+      if (!row) throw new Error("The owner account could not be created.");
 
-    const [row] = await tx
-      .insert(users)
-      .values({
-        name: input.name,
-        email: input.email,
-        role: "owner",
-        hashedPassword,
-        isActive: true,
-      })
-      .returning({ id: users.id, name: users.name, email: users.email });
-
-    return row ?? null;
-  });
-
-  if (!created) {
-    return {
-      status: "error",
-      message: "Setup has already been completed for this installation. Sign in instead.",
-    };
+      return row;
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return {
+        status: "error",
+        message: "That email is already registered. Sign in instead.",
+        fieldErrors: { email: "Already registered." },
+      };
+    }
+    throw error;
   }
 
   await createSession(created.id);
@@ -122,7 +141,7 @@ export async function createOwnerAction(
       "verification",
       created.email,
       { name: created.name, verifyUrl: `${env.APP_URL}/verify/${token}`, expiresInHours: 24 },
-      { actorId: created.id, entityType: "users", entityId: created.id },
+      { businessId: created.businessId, actorId: created.id, entityType: "users", entityId: created.id },
     );
   } catch (error) {
     console.error("Could not send the owner's verification email.", error);

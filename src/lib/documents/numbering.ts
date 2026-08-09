@@ -22,7 +22,6 @@ import { db, type Database, type Transaction } from "@/db/client";
 import {
   numberingSequences,
   settings,
-  SETTINGS_ROW_ID,
   type DocumentType,
   type NumberingScheme,
 } from "@/db/schema";
@@ -67,12 +66,13 @@ export function renderNumber(
 /** The configured scheme for one type, falling back to the built-in default. */
 export async function schemeFor(
   documentType: DocumentType,
+  businessId: string,
   conn: Db = db,
 ): Promise<NumberingScheme> {
   const [row] = await conn
     .select({ schemes: settings.numberingSchemes })
     .from(settings)
-    .where(eq(settings.id, SETTINGS_ROW_ID))
+    .where(eq(settings.businessId, businessId))
     .limit(1);
 
   const configured = row?.schemes?.[documentType];
@@ -95,21 +95,29 @@ export interface AllocatedNumber {
 }
 
 /**
- * Take the next number for `documentType`. Atomic; see the module note.
+ * Take the next number for `documentType`, scoped to `businessId`. Atomic;
+ * see the module note. The unique index behind the upsert is
+ * (business_id, document_type, period_key) — two businesses can both be on
+ * "INV-001" without colliding.
  */
 export async function allocateNumber(
   documentType: DocumentType,
+  businessId: string,
   conn: Db = db,
   on: Date = new Date(),
 ): Promise<AllocatedNumber> {
-  const scheme = await schemeFor(documentType, conn);
+  const scheme = await schemeFor(documentType, businessId, conn);
   const periodKey = periodKeyFor(scheme, on);
 
   const [row] = await conn
     .insert(numberingSequences)
-    .values({ documentType, periodKey, lastValue: 1 })
+    .values({ businessId, documentType, periodKey, lastValue: 1 })
     .onConflictDoUpdate({
-      target: [numberingSequences.documentType, numberingSequences.periodKey],
+      target: [
+        numberingSequences.businessId,
+        numberingSequences.documentType,
+        numberingSequences.periodKey,
+      ],
       set: {
         lastValue: sql`${numberingSequences.lastValue} + 1`,
         updatedAt: new Date(),
@@ -129,10 +137,11 @@ export async function allocateNumber(
 /** What the next number *would* be, for the editor's preview. Allocates nothing. */
 export async function peekNextNumber(
   documentType: DocumentType,
+  businessId: string,
   conn: Db = db,
   on: Date = new Date(),
 ): Promise<string> {
-  const scheme = await schemeFor(documentType, conn);
+  const scheme = await schemeFor(documentType, businessId, conn);
   const periodKey = periodKeyFor(scheme, on);
 
   const [row] = await conn
@@ -140,6 +149,7 @@ export async function peekNextNumber(
     .from(numberingSequences)
     .where(
       and(
+        eq(numberingSequences.businessId, businessId),
         eq(numberingSequences.documentType, documentType),
         eq(numberingSequences.periodKey, periodKey),
       ),

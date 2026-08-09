@@ -16,6 +16,7 @@ import * as schema from "@/db/schema";
 import { allocateNumber, peekNextNumber } from "@/lib/documents/numbering";
 
 import { integrationDatabaseUrl } from "../support/env";
+import { createBusiness } from "../support/fixtures";
 
 describe("atomic document numbering under real concurrency", () => {
   const CONCURRENCY = 40;
@@ -32,9 +33,10 @@ describe("atomic document numbering under real concurrency", () => {
   });
 
   it("produces exactly one allocation per caller, with no duplicate and no gap", async () => {
+    const businessId = (await createBusiness()).id;
     const results = await Promise.all(
       Array.from({ length: CONCURRENCY }, () =>
-        pooledDb.transaction((tx) => allocateNumber("invoice", tx)),
+        pooledDb.transaction((tx) => allocateNumber("invoice", businessId, tx)),
       ),
     );
 
@@ -47,20 +49,21 @@ describe("atomic document numbering under real concurrency", () => {
   });
 
   it("gives the number back when the transaction that allocated it rolls back", async () => {
-    const before = await peekNextNumber("estimate");
+    const businessId = (await createBusiness()).id;
+    const before = await peekNextNumber("estimate", businessId);
 
     await expect(
       db.transaction(async (tx) => {
-        await allocateNumber("estimate", tx);
+        await allocateNumber("estimate", businessId, tx);
         throw new Error("simulated failure writing the document");
       }),
     ).rejects.toThrow("simulated failure writing the document");
 
     // Nothing was actually consumed — the next peek sees the same number the
     // failed attempt saw.
-    expect(await peekNextNumber("estimate")).toBe(before);
+    expect(await peekNextNumber("estimate", businessId)).toBe(before);
 
-    const allocated = await allocateNumber("estimate");
+    const allocated = await allocateNumber("estimate", businessId);
     expect(allocated.number).toBe(before);
   });
 });

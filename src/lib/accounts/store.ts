@@ -37,6 +37,14 @@ export interface AccountTokenRow {
   kind: AccountTokenKind;
   email: string;
   userId: string | null;
+  /**
+   * The tenant this token was issued for. Set on `invite` tokens (the
+   * inviting owner's business — see `@/lib/invitations/actions.ts`) so an
+   * invited user joins that exact business, never one of their own choosing.
+   * Left `null` for `verify_email`/`password_reset`, which are already scoped
+   * via `userId` -> `users.businessId`.
+   */
+  businessId: string | null;
   role: string | null;
   name: string | null;
   createdByUserId: string | null;
@@ -64,6 +72,7 @@ function ensureAccountTokensTable(): Promise<void> {
         kind text not null,
         email text not null,
         user_id uuid references users(id) on delete cascade,
+        business_id uuid references businesses(id) on delete cascade,
         role text,
         name text,
         created_by_user_id uuid references users(id) on delete set null,
@@ -73,6 +82,13 @@ function ensureAccountTokensTable(): Promise<void> {
         created_at timestamptz not null default now()
       )
     `);
+    // Additive, idempotent: this table predates `businesses` and is bootstrapped
+    // with raw DDL rather than a drizzle migration, so an already-existing
+    // install (this table created before this column existed) needs the column
+    // added on top rather than relying on `create table if not exists` alone.
+    await db.execute(
+      sql`alter table account_tokens add column if not exists business_id uuid references businesses(id) on delete cascade`,
+    );
     await db.execute(
       sql`create unique index if not exists account_tokens_token_hash_key on account_tokens (token_hash)`,
     );
@@ -81,6 +97,10 @@ function ensureAccountTokensTable(): Promise<void> {
     );
     await db.execute(
       sql`create index if not exists account_tokens_user_id_idx on account_tokens (user_id)`,
+    );
+    // Scopes the pending-invitations list to one business without a table scan.
+    await db.execute(
+      sql`create index if not exists account_tokens_business_kind_idx on account_tokens (business_id, kind)`,
     );
   })();
   return ensured;
@@ -111,6 +131,7 @@ function toRow(record: Record<string, unknown>): AccountTokenRow {
     kind: record.kind as AccountTokenKind,
     email: record.email as string,
     userId: (record.user_id as string) ?? null,
+    businessId: (record.business_id as string) ?? null,
     role: (record.role as string) ?? null,
     name: (record.name as string) ?? null,
     createdByUserId: (record.created_by_user_id as string) ?? null,
@@ -126,6 +147,8 @@ export interface CreateAccountTokenInput {
   email: string;
   ttlMs: number;
   userId?: string | null;
+  /** The inviting owner's business, for `kind: "invite"` — see `AccountTokenRow.businessId`. */
+  businessId?: string | null;
   role?: string | null;
   name?: string | null;
   createdByUserId?: string | null;
@@ -146,10 +169,10 @@ export async function createAccountToken(
   const expiresAt = new Date(Date.now() + input.ttlMs).toISOString();
 
   const [record] = (await conn.execute(sql`
-    insert into account_tokens (token_hash, kind, email, user_id, role, name, created_by_user_id, expires_at)
+    insert into account_tokens (token_hash, kind, email, user_id, business_id, role, name, created_by_user_id, expires_at)
     values (
       ${hashAccountToken(token)}, ${input.kind}, ${normaliseEmail(input.email)}, ${input.userId ?? null},
-      ${input.role ?? null}, ${input.name ?? null}, ${input.createdByUserId ?? null}, ${expiresAt}
+      ${input.businessId ?? null}, ${input.role ?? null}, ${input.name ?? null}, ${input.createdByUserId ?? null}, ${expiresAt}
     )
     returning *
   `)) as unknown as Record<string, unknown>[];
@@ -270,13 +293,20 @@ export interface PendingInvitationRow {
   expiresAt: Date;
 }
 
-/** Every invitation still open: not accepted, not revoked, not expired. */
-export async function listPendingInvitationTokens(conn: Db = db): Promise<PendingInvitationRow[]> {
+/**
+ * Every invitation still open (not accepted, not revoked, not expired) for one
+ * business. Always scoped — there is no "every business's invitations" caller.
+ */
+export async function listPendingInvitationTokens(
+  businessId: string,
+  conn: Db = db,
+): Promise<PendingInvitationRow[]> {
   await ensureAccountTokensTable();
   const rows = (await conn.execute(sql`
     select id, email, role, name, created_by_user_id, created_at, expires_at
     from account_tokens
-    where kind = 'invite' and used_at is null and revoked_at is null and expires_at > now()
+    where kind = 'invite' and business_id = ${businessId}
+      and used_at is null and revoked_at is null and expires_at > now()
     order by created_at desc
   `)) as unknown as Record<string, unknown>[];
 

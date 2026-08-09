@@ -113,8 +113,16 @@ function readR2Config(): R2Config | null {
   const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim();
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim();
   const bucket = process.env.R2_BUCKET?.trim();
-  if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return null;
-  return { accountId, accessKeyId, secretAccessKey, bucket };
+  const configured = [accountId, accessKeyId, secretAccessKey, bucket].filter(Boolean).length;
+  if (configured !== 4) {
+    if (configured > 0 || process.env.NODE_ENV === "production") {
+      throw new Error(
+        "R2 storage is not fully configured. Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET.",
+      );
+    }
+    return null;
+  }
+  return { accountId: accountId!, accessKeyId: accessKeyId!, secretAccessKey: secretAccessKey!, bucket: bucket! };
 }
 
 let cachedClient: { client: S3Client; accountId: string } | null = null;

@@ -29,11 +29,15 @@ export interface PendingInvitationView {
   expiresAt: Date;
 }
 
-/** Owner-only. Every invitation still open (not accepted, revoked or expired). */
+/**
+ * Owner-only. Every invitation still open (not accepted, revoked or expired)
+ * for the caller's own business — an owner never sees another business's
+ * pending invitations.
+ */
 export async function listPendingInvitations(): Promise<PendingInvitationView[]> {
-  await requirePermission("manage_team");
+  const actor = await requirePermission("manage_team");
 
-  const rows = await listPendingInvitationTokens();
+  const rows = await listPendingInvitationTokens(actor.businessId);
   return rows
     .filter((row) => isInvitableRole(row.role))
     .map((row) => ({

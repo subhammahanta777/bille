@@ -121,7 +121,7 @@ export async function queueEmail<K extends EmailTemplateName>(
   template: K,
   to: EmailRecipient | readonly EmailRecipient[],
   data: EmailTemplateData[K],
-  options: SendEmailOptions = {},
+  options: SendEmailOptions,
 ): Promise<QueueResult> {
   const validated = parseTemplateData(template, data);
   const queue = await getEmailQueue();

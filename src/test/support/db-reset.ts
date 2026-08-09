@@ -25,6 +25,7 @@ const TABLES = [
   "attachments",
   "audit_log",
   "brand_assets",
+  "businesses",
   "clients",
   "document_line_items",
   "documents",

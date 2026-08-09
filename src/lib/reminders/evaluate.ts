@@ -68,16 +68,17 @@ export interface ReminderEvaluationResult {
 }
 
 export async function evaluateReminders(
+  businessId: string,
   today: string = todayIso(),
 ): Promise<ReminderEvaluationResult> {
-  const settingsRow = await readSettingsRow();
+  const settingsRow = await readSettingsRow(businessId);
   const rules = (settingsRow?.reminderRules ?? []).filter((rule) => rule.enabled);
 
   if (!settingsRow || !settingsRow.remindersEnabled || rules.length === 0) {
     return { candidates: 0, sent: 0, alreadySent: 0 };
   }
 
-  const candidates = await listReminderCandidates();
+  const candidates = await listReminderCandidates(businessId);
   const locale = settingsRow.defaultLocale ?? "en-GB";
 
   let sent = 0;
@@ -89,7 +90,7 @@ export async function evaluateReminders(
     for (const rule of rules) {
       if (!isRuleDue(rule, diffDays)) continue;
 
-      if (await reminderAlreadySent(candidate.id, rule.offsetDays)) {
+      if (await reminderAlreadySent(businessId, candidate.id, rule.offsetDays)) {
         alreadySent += 1;
         continue;
       }
@@ -109,10 +110,11 @@ export async function evaluateReminders(
           paymentInstructions: settingsRow.paymentInstructions ?? undefined,
           locale,
         },
-        { entityType: "documents", entityId: candidate.id },
+        { businessId, entityType: "documents", entityId: candidate.id },
       );
 
       await recordReminderSent({
+        businessId,
         documentId: candidate.id,
         rule,
         summary: `Payment reminder (${rule.offsetDays >= 0 ? `+${rule.offsetDays}` : rule.offsetDays}d) sent to ${candidate.clientEmail} for ${candidate.number ?? candidate.id}.`,

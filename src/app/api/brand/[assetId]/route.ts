@@ -4,7 +4,7 @@
  * Mirrors `src/app/(app)/expenses/receipts/[attachmentId]/route.ts`: uploaded
  * files live outside `public/`, so there is no URL that maps straight to a
  * file on disk. This handler is the whole access path, and it does the same
- * four things in order before a single byte is read:
+ * five things in order before a single byte is read:
  *
  *  1. checks the session — signed out gets 404, not 403, because whether a
  *     given asset id exists is itself information the caller has no business
@@ -12,19 +12,25 @@
  *  2. shape-checks the id, so a malformed one never reaches a `uuid` column;
  *  3. loads the row and takes the storage path *from the database*, never
  *     from the request;
- *  4. `readBrandFile` resolves that path inside the upload root and refuses
+ *  4. checks the row's `business_id` against the caller's own — signed in but
+ *     to a *different* business gets exactly the same 404 as step 1, so a
+ *     guessed or enumerated id belonging to another tenant is indistinguishable
+ *     from one that never existed (see `assertOwnedByCurrentBusiness`);
+ *  5. `readBrandFile` resolves that path inside the upload root and refuses
  *     anything that would escape it.
  *
- * No permission beyond "signed in" is required: `src/lib/brand/resolve.ts`
- * treats the logo as unprivileged branding configuration, the same call the
- * PDF renderer and recurring-invoice generator already make.
+ * No permission beyond "signed in, to the owning business" is required:
+ * `src/lib/brand/resolve.ts` treats the logo as unprivileged branding
+ * configuration within a tenant, the same call the PDF renderer and
+ * recurring-invoice generator already make (scoped there by the document's own
+ * `business_id`, not a session — see that module for why).
  *
  * `Content-Type` is the *sniffed* type recorded at upload time, plus
  * `nosniff`, and caching is private — a shared cache must never hold a logo
  * that was since replaced or removed.
  */
 
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, isResourceNotFoundError, assertOwnedByCurrentBusiness } from "@/lib/auth";
 import { db } from "@/db/client";
 import { brandAssets } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -66,6 +72,13 @@ export async function GET(
 
   const [asset] = await db.select().from(brandAssets).where(eq(brandAssets.id, assetId)).limit(1);
   if (!asset) return notFound();
+
+  try {
+    await assertOwnedByCurrentBusiness(asset.businessId);
+  } catch (error) {
+    if (isResourceNotFoundError(error)) return notFound();
+    throw error;
+  }
 
   const bytes = await readBrandFile(asset.storagePath);
   if (!bytes) {
