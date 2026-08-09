@@ -15,13 +15,16 @@
  * decimal precision, enforced by having no second implementation to drift.
  */
 
+import { randomUUID } from "node:crypto";
+
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db/client";
 import {
+  attachments,
   documentLineItems,
   documents,
   payments,
@@ -34,12 +37,14 @@ import { isAuthorizationError, requirePermission, type AuthUser } from "@/lib/au
 import { record as recordAudit } from "@/lib/audit/log";
 import { add, fromMajor, money, subtract, compare, toMajorString, zero } from "@/lib/money/money";
 
+import { saveAttachmentFile, deleteAttachmentFile } from "./attachment-storage";
 import { allocateNumber } from "./numbering";
 import {
   documentDraftInputSchema,
   documentInputSchema,
   paymentInputSchema,
   totalsFor,
+  type AttachmentFormState,
   type DocumentFormState,
   type PaymentFormState,
 } from "./schema";
@@ -809,6 +814,127 @@ export async function deleteDocumentAction(documentId: string): Promise<void> {
   });
 
   redirect("/documents");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Attachments                                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Attach an image to a document (§4.2: "image attachments (JPG, PNG)").
+ *
+ * Ordering note, same as `@/lib/expenses/actions`' receipt handling: the file
+ * is validated and written to disk *before* the row is inserted, so a failed
+ * insert never leaves a database row pointing at a file that was never
+ * written. A write that succeeds but whose insert then fails is cleaned up
+ * below, rather than left as an orphan file.
+ */
+export async function uploadDocumentAttachmentAction(
+  _previousState: AttachmentFormState,
+  formData: FormData,
+): Promise<AttachmentFormState> {
+  let user: AuthUser;
+  try {
+    user = await requirePermission("edit_document");
+  } catch (error) {
+    if (isAuthorizationError(error)) return { status: "error", message: error.message };
+    throw error;
+  }
+
+  const documentId = text(formData, "documentId");
+  if (!isUuid(documentId)) return { status: "error", message: "That document could not be found." };
+
+  const [document] = await db
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(eq(documents.id, documentId), eq(documents.businessId, user.businessId)))
+    .limit(1);
+  if (!document) return { status: "error", message: "That document could not be found." };
+
+  const upload = formData.get("attachment");
+  if (!(upload instanceof File) || upload.size === 0) {
+    return { status: "error", message: "Choose a file to attach." };
+  }
+
+  const attachmentId = randomUUID();
+  const stored = await saveAttachmentFile({ file: upload, attachmentId, documentId });
+  if (!stored.ok) return { status: "error", message: stored.message };
+
+  try {
+    await db.insert(attachments).values({
+      id: stored.attachment.attachmentId,
+      businessId: user.businessId,
+      documentId,
+      kind: "image",
+      storagePath: stored.attachment.storagePath,
+      originalFilename: stored.attachment.originalFilename,
+      mimeType: stored.attachment.mimeType,
+      byteSize: stored.attachment.byteSize,
+      checksum: stored.attachment.checksum,
+      uploadedByUserId: user.id,
+    });
+  } catch (error) {
+    await deleteAttachmentFile(stored.attachment.storagePath);
+    console.error("Document attachment could not be saved", error);
+    return { status: "error", message: "That attachment could not be saved." };
+  }
+
+  await recordAudit({
+    entityType: "documents",
+    entityId: documentId,
+    action: "updated",
+    summary: `Attached ${stored.attachment.originalFilename}.`,
+  });
+
+  refresh();
+  return { status: "success", message: "Attachment added." };
+}
+
+/** Removes a single attachment from a document. */
+export async function deleteDocumentAttachmentAction(
+  _previousState: AttachmentFormState,
+  formData: FormData,
+): Promise<AttachmentFormState> {
+  let user: AuthUser;
+  try {
+    user = await requirePermission("edit_document");
+  } catch (error) {
+    if (isAuthorizationError(error)) return { status: "error", message: error.message };
+    throw error;
+  }
+
+  const attachmentId = text(formData, "attachmentId");
+  if (!isUuid(attachmentId)) {
+    return { status: "error", message: "That attachment could not be found." };
+  }
+
+  let removed: { storagePath: string } | undefined;
+  try {
+    [removed] = await db
+      .delete(attachments)
+      // `isNotNull(documentId)` scopes the delete to document attachments, so
+      // this action can never be used to remove an expense receipt.
+      .where(
+        and(
+          eq(attachments.id, attachmentId),
+          isNotNull(attachments.documentId),
+          eq(attachments.businessId, user.businessId),
+        ),
+      )
+      .returning({ storagePath: attachments.storagePath });
+
+    if (!removed) {
+      return { status: "error", message: "That attachment has already been removed." };
+    }
+
+    await deleteAttachmentFile(removed.storagePath);
+  } catch (error) {
+    console.error("Failed to delete document attachment", error);
+    return { status: "error", message: "The attachment could not be removed. Try again." };
+  }
+
+  refresh();
+  return { status: "success", message: "Attachment removed." };
 }
 
 /**

@@ -30,6 +30,7 @@ import {
 } from "@/lib/documents/types";
 import { money, toMajorString } from "@/lib/money/money";
 
+import { AttachmentPanel } from "./attachment-panel";
 import { DocumentActions } from "./document-actions";
 import { DeletePaymentButton, PaymentPanel } from "./payment-panel";
 
@@ -279,6 +280,20 @@ export async function DocumentDetailView({ documentId }: { documentId: string })
                 />
               </>
             ) : null}
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Attachments"
+              description="Images attached to this document — served through an authenticated route only."
+            />
+            <div className="mt-md">
+              <AttachmentPanel
+                documentId={document.id}
+                attachments={document.attachments}
+                canManage={canEdit}
+              />
+            </div>
           </Card>
         </div>
 

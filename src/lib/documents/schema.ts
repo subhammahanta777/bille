@@ -201,3 +201,14 @@ export interface PaymentFormState {
 }
 
 export const emptyPaymentFormState: PaymentFormState = { status: "idle" };
+
+/* -------------------------------------------------------------------------- */
+/* Attachments                                                                */
+/* -------------------------------------------------------------------------- */
+
+export interface AttachmentFormState {
+  status: "idle" | "error" | "success";
+  message?: string;
+}
+
+export const emptyAttachmentFormState: AttachmentFormState = { status: "idle" };

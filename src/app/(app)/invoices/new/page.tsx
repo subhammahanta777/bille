@@ -14,7 +14,7 @@ import {
   type DocumentType,
 } from "@/lib/documents/types";
 import { getProductsForPicker } from "@/lib/products/queries";
-import { getDocumentDefaults } from "@/lib/settings/queries";
+import { getDocumentDefaults, listThemes } from "@/lib/settings/queries";
 
 export const metadata: Metadata = {
   title: "New document",
@@ -56,12 +56,13 @@ export default async function NewDocumentPage({ searchParams }: PageProps<"/invo
   const requested = Array.isArray(params.type) ? params.type[0] : params.type;
   const documentType: DocumentType = isDocumentType(requested) ? requested : "invoice";
 
-  const [clients, defaults, catalogue, numberPreview, canIssue] = await Promise.all([
+  const [clients, defaults, catalogue, numberPreview, canIssue, themes] = await Promise.all([
     listClientOptions(),
     getDocumentDefaults(),
     getProductsForPicker({ limit: 100 }),
     peekNextNumber(documentType, user.businessId),
     currentUserCan("send_document"),
+    listThemes(),
   ]);
 
   const issueDate = todayIso();
@@ -101,10 +102,12 @@ export default async function NewDocumentPage({ searchParams }: PageProps<"/invo
           footerText: defaults.footerText,
           paymentInstructions: "",
           depositPercent: "",
+          themeId: "",
           lines: [blankLine(defaults.taxRatePercent)],
         }}
         clients={clients}
         catalogue={options}
+        themes={themes}
         numberPreview={numberPreview}
         defaultTaxRatePercent={defaults.taxRatePercent}
         defaultPaymentTermsDays={defaults.paymentTermsDays}

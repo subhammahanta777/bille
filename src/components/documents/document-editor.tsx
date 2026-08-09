@@ -62,6 +62,11 @@ export interface ClientChoice {
   defaultPaymentTermsDays: number | null;
 }
 
+export interface ThemeChoice {
+  id: string;
+  name: string;
+}
+
 export interface DocumentEditorProps {
   /** Empty for a new document. */
   documentId?: string;
@@ -77,10 +82,14 @@ export interface DocumentEditorProps {
     footerText: string;
     paymentInstructions: string;
     depositPercent: string;
+    /** Empty for "use the account/document-type default" (§5.1.2's precedence). */
+    themeId: string;
     lines: EditorLine[];
   };
   clients: readonly ClientChoice[];
   catalogue: readonly CatalogueOption[];
+  /** This business's themes, for the per-document override below. */
+  themes: readonly ThemeChoice[];
   /** What the number will be when this document is issued. */
   numberPreview: string;
   defaultTaxRatePercent: string;
@@ -93,6 +102,7 @@ export function DocumentEditor({
   initial,
   clients,
   catalogue,
+  themes,
   numberPreview,
   defaultTaxRatePercent,
   defaultPaymentTermsDays,
@@ -111,6 +121,7 @@ export function DocumentEditor({
   const [footerText, setFooterText] = React.useState(initial.footerText);
   const [paymentInstructions, setPaymentInstructions] = React.useState(initial.paymentInstructions);
   const [depositPercent, setDepositPercent] = React.useState(initial.depositPercent);
+  const [themeId, setThemeId] = React.useState(initial.themeId);
   const [lines, setLines] = React.useState<EditorLine[]>(
     initial.lines.length > 0 ? initial.lines : [blankLine(defaultTaxRatePercent)],
   );
@@ -172,6 +183,7 @@ export function DocumentEditor({
         footerText,
         paymentInstructions,
         depositPercent,
+        themeId,
         lines: lines.map((line) => ({
           productId: line.productId ?? null,
           description: line.description,
@@ -194,6 +206,7 @@ export function DocumentEditor({
       footerText,
       paymentInstructions,
       depositPercent,
+      themeId,
       lines,
     ],
   );
@@ -315,6 +328,18 @@ export function DocumentEditor({
               error={errors.depositPercent}
               hint="Leave blank for none."
               onChange={(event) => setDepositPercent(event.target.value)}
+            />
+          ) : null}
+
+          {themes.length > 0 ? (
+            <Select
+              label="Theme"
+              value={themeId}
+              error={errors.themeId}
+              placeholder="Account default"
+              hint="Overrides the account and document-type default for this document only."
+              onChange={(event) => setThemeId(event.target.value)}
+              options={themes.map((theme) => ({ value: theme.id, label: theme.name }))}
             />
           ) : null}
         </div>

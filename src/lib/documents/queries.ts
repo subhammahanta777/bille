@@ -22,6 +22,7 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, lte, ne, or,
 
 import { db } from "@/db/client";
 import {
+  attachments,
   clients,
   documentLineItems,
   documents,
@@ -396,6 +397,14 @@ export interface DocumentLineView {
   total: Money;
 }
 
+export interface DocumentAttachmentView {
+  id: string;
+  originalFilename: string;
+  mimeType: string;
+  byteSize: number;
+  createdAt: Date;
+}
+
 export interface DocumentPaymentView {
   id: string;
   amount: Money;
@@ -445,6 +454,7 @@ export interface DocumentDetail {
   } | null;
   lines: DocumentLineView[];
   payments: DocumentPaymentView[];
+  attachments: DocumentAttachmentView[];
 }
 
 /** One document with its lines, payments and client. `null` when unknown. */
@@ -477,7 +487,7 @@ export async function getDocumentDetail(id: string): Promise<DocumentDetail | nu
   const document = row.document;
   const currency = document.currency;
 
-  const [lineRows, paymentRows] = await Promise.all([
+  const [lineRows, paymentRows, attachmentRows] = await Promise.all([
     db
       .select()
       .from(documentLineItems)
@@ -498,6 +508,17 @@ export async function getDocumentDetail(id: string): Promise<DocumentDetail | nu
       .leftJoin(users, eq(users.id, payments.recordedByUserId))
       .where(eq(payments.documentId, id))
       .orderBy(desc(payments.paidAt)),
+    db
+      .select({
+        id: attachments.id,
+        originalFilename: attachments.originalFilename,
+        mimeType: attachments.mimeType,
+        byteSize: attachments.byteSize,
+        createdAt: attachments.createdAt,
+      })
+      .from(attachments)
+      .where(eq(attachments.documentId, id))
+      .orderBy(asc(attachments.sortOrder), asc(attachments.createdAt)),
   ]);
 
   const total = money(document.totalAmount, currency);
@@ -566,7 +587,55 @@ export async function getDocumentDetail(id: string): Promise<DocumentDetail | nu
       notes: payment.notes,
       recordedBy: payment.recordedBy,
     })),
+    attachments: attachmentRows,
   };
+}
+
+/**
+ * The stored file behind a document attachment, for the download route only.
+ *
+ * Deliberately **not** gated by `requirePermission` — a throw there would
+ * surface as an unhandled error in the route handler rather than the 404 an
+ * unauthorised request must get (see `@/lib/expenses/queries`'
+ * `getExpenseReceiptForDownload`, which the route mirrors). The caller checks
+ * `view_document` itself before this ever runs.
+ *
+ * Returns `storagePath` — the one projection in this module that does — and is
+ * scoped to attachments that belong to a document, so an expense receipt can
+ * never be fetched through this route.
+ */
+export async function getDocumentAttachmentForDownload(attachmentId: string): Promise<{
+  id: string;
+  documentId: string;
+  storagePath: string;
+  originalFilename: string;
+  mimeType: string;
+  byteSize: number;
+} | null> {
+  const businessId = await currentBusinessId();
+  if (!businessId || !isUuid(attachmentId)) return null;
+
+  const [row] = await db
+    .select({
+      id: attachments.id,
+      documentId: attachments.documentId,
+      storagePath: attachments.storagePath,
+      originalFilename: attachments.originalFilename,
+      mimeType: attachments.mimeType,
+      byteSize: attachments.byteSize,
+    })
+    .from(attachments)
+    .where(
+      and(
+        eq(attachments.id, attachmentId),
+        isNotNull(attachments.documentId),
+        eq(attachments.businessId, businessId),
+      ),
+    )
+    .limit(1);
+
+  if (!row || !row.documentId) return null;
+  return { ...row, documentId: row.documentId };
 }
 
 /** The editor's starting point when a draft is reopened. */

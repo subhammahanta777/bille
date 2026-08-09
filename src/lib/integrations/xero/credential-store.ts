@@ -6,33 +6,34 @@ import "server-only";
  *
  * Never invented, requested or hardcoded here — this module only ever stores
  * what `POST /api/v1/integrations/xero/credentials` receives from the owner.
- * Same storage shape as `src/lib/email/credential-store.ts`: no `settings`
- * column exists for this (see `src/lib/api/secrets.ts`), so it lives in
- * `.secrets/xero-credentials.json`, the secret sealed with `API_SECRET_KEY`
- * when one is configured.
+ * Postgres-backed: one row per business in `xero_credentials`
+ * (`src/db/schema.ts`), migrated off `.secrets/xero-credentials-<businessId>.json`
+ * — Render's filesystem is disposable and a redeploy silently lost every
+ * connected Xero app. The secret is sealed the same way it was on disk (see
+ * `src/lib/api/secrets.ts`).
  */
 
-import { openSecret, readJsonFile, sealSecret, writeJsonFile, deleteJsonFile, encryptionAvailable } from "@/lib/api/secrets";
+import { eq } from "drizzle-orm";
 
-import { xeroCredentialsPath } from "./paths";
+import { db } from "@/db/client";
+import { xeroCredentials } from "@/db/schema";
+import { openSecret, sealSecret, encryptionAvailable } from "@/lib/api/secrets";
 
 export interface XeroCredentials {
   clientId: string;
   clientSecret: string;
 }
 
-interface StoredFile {
-  clientId: string;
-  clientSecret: string;
-  updatedAt: string;
-}
-
 export async function readXeroCredentials(businessId: string): Promise<XeroCredentials | null> {
-  const stored = await readJsonFile<StoredFile>(xeroCredentialsPath(businessId));
-  if (!stored) return null;
+  const [row] = await db
+    .select()
+    .from(xeroCredentials)
+    .where(eq(xeroCredentials.businessId, businessId))
+    .limit(1);
+  if (!row) return null;
   return {
-    clientId: stored.clientId,
-    clientSecret: openSecret(stored.clientSecret),
+    clientId: row.clientId,
+    clientSecret: openSecret(row.clientSecret),
   };
 }
 
@@ -41,17 +42,22 @@ export async function writeXeroCredentials(
   input: XeroCredentials,
 ): Promise<{ encrypted: boolean }> {
   const sealed = sealSecret(input.clientSecret);
-  const file: StoredFile = {
+  const values = {
     clientId: input.clientId.trim(),
     clientSecret: sealed.value,
-    updatedAt: new Date().toISOString(),
+    updatedAt: new Date(),
   };
-  await writeJsonFile(xeroCredentialsPath(businessId), file);
+
+  await db
+    .insert(xeroCredentials)
+    .values({ businessId, ...values })
+    .onConflictDoUpdate({ target: xeroCredentials.businessId, set: values });
+
   return { encrypted: sealed.encrypted };
 }
 
 export async function clearXeroCredentials(businessId: string): Promise<void> {
-  await deleteJsonFile(xeroCredentialsPath(businessId));
+  await db.delete(xeroCredentials).where(eq(xeroCredentials.businessId, businessId));
 }
 
 export { encryptionAvailable as xeroEncryptionAvailable };

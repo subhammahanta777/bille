@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "payments_paypal_reference_unique_idx" ON "payments" USING btree ("document_id","reference") WHERE "payments"."method" = 'paypal';

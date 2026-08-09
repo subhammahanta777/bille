@@ -11,7 +11,7 @@ import "server-only";
  * there, a provider's own verification here.
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { documents, payments } from "@/db/schema";
@@ -47,13 +47,13 @@ export async function recordVerifiedPayment(
       return { ok: false as const, reason: "Currency mismatch." };
     }
 
-    // Idempotency: a provider retries a webhook until it gets a 200, and
-    // `payments` carries no unique constraint over (document, reference) —
-    // schema.ts is out of scope for this phase (see handoff notes). This
-    // check-then-insert has a narrow race under truly concurrent duplicate
-    // deliveries of the same transaction.
-    // ponytail: acceptable for one self-hosted install's webhook traffic; add
-    // a partial unique index on (document_id, reference) if it ever bites.
+    // Idempotency: a provider retries a webhook until it gets a 200. The
+    // real guarantee is `payments_paypal_reference_unique_idx` — a partial
+    // unique index on (document_id, reference) WHERE method = 'paypal' — so
+    // two concurrent deliveries of the same transaction can't both win a
+    // check-then-insert race; the database rejects the second insert instead.
+    // This upfront check is only a fast path that skips the insert (and the
+    // recompute below) for the common sequential-retry case.
     const [existing] = await tx
       .select({ id: payments.id })
       .from(payments)
@@ -63,15 +63,27 @@ export async function recordVerifiedPayment(
 
     const amount = fromMajor(input.amountMajor, document.currency);
 
-    await tx.insert(payments).values({
-      businessId: document.businessId,
-      documentId: document.id,
-      amount: amount.amount,
-      currency: document.currency,
-      method: input.method,
-      reference: input.reference,
-      notes: "Paid online via the public payment link.",
-    });
+    const inserted = await tx
+      .insert(payments)
+      .values({
+        businessId: document.businessId,
+        documentId: document.id,
+        amount: amount.amount,
+        currency: document.currency,
+        method: input.method,
+        reference: input.reference,
+        notes: "Paid online via the public payment link.",
+      })
+      .onConflictDoNothing({
+        target: [payments.documentId, payments.reference],
+        where: sql`${payments.method} = 'paypal'`,
+      })
+      .returning({ id: payments.id });
+    if (inserted.length === 0) {
+      // Lost the race: another concurrent delivery of the same transaction
+      // inserted first. Nothing to credit twice.
+      return { ok: true as const, alreadyRecorded: true, businessId: document.businessId };
+    }
 
     const rows = await tx
       .select({ amount: payments.amount, currency: payments.currency })

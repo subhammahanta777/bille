@@ -778,6 +778,16 @@ export const payments = pgTable(
     index("payments_document_id_idx").on(t.documentId),
     index("payments_paid_at_idx").on(t.paidAt),
     index("payments_method_idx").on(t.method),
+    // Provider webhooks (PayPal IPN) retry until they see a 200 and carry no
+    // other dedup key than their own transaction id. A plain unique
+    // constraint on (document_id, reference) can't work — manually recorded
+    // payments (bank transfer, cheque) routinely share or omit a reference —
+    // so this is scoped to `method = 'paypal'` only, closing the
+    // check-then-insert race in `recordVerifiedPayment` at the database
+    // level instead of trusting the transaction's read to stay uncontested.
+    uniqueIndex("payments_paypal_reference_unique_idx")
+      .on(t.documentId, t.reference)
+      .where(sql`${t.method} = 'paypal'`),
   ],
 );
 
@@ -1014,6 +1024,93 @@ export const numberingSequences = pgTable(
       t.periodKey,
     ),
     check("numbering_sequences_last_value_ck", sql`${t.lastValue} >= 0`),
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
+/* Credential stores                                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * SMTP transport settings, one row per tenant. Formerly a per-business file
+ * under `.secrets/` — Render's filesystem is disposable, so anything written
+ * there vanishes on redeploy. `password` is sealed with `MAIL_SECRET_KEY` the
+ * same way the file it replaces was (see `src/lib/email/credential-store.ts`);
+ * the `enc.v1.` prefix format written to this column is unchanged.
+ */
+export const smtpCredentials = pgTable("smtp_credentials", {
+  businessId: uuid("business_id")
+    .primaryKey()
+    .references(() => businesses.id, { onDelete: "cascade" }),
+  host: text("host").notNull(),
+  port: integer("port").notNull(),
+  secure: boolean("secure").notNull().default(false),
+  username: text("username").notNull().default(""),
+  /** Sealed with `MAIL_SECRET_KEY`; plaintext when no key is configured. */
+  password: text("password").notNull().default(""),
+  allowInvalidCertificate: boolean("allow_invalid_certificate").notNull().default(false),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * The Xero OAuth app's Client ID / Client Secret, one row per tenant. Same
+ * disposable-filesystem story as `smtpCredentials` above; see
+ * `src/lib/integrations/xero/credential-store.ts`.
+ */
+export const xeroCredentials = pgTable("xero_credentials", {
+  businessId: uuid("business_id")
+    .primaryKey()
+    .references(() => businesses.id, { onDelete: "cascade" }),
+  clientId: text("client_id").notNull(),
+  /** Sealed with `API_SECRET_KEY`; plaintext when no key is configured. */
+  clientSecret: text("client_secret").notNull(),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * The connected Xero organisation's OAuth token set, one row per tenant. See
+ * `src/lib/integrations/xero/token-store.ts`.
+ */
+export const xeroTokens = pgTable("xero_tokens", {
+  businessId: uuid("business_id")
+    .primaryKey()
+    .references(() => businesses.id, { onDelete: "cascade" }),
+  /** Sealed with `API_SECRET_KEY`; plaintext when no key is configured. */
+  accessToken: text("access_token").notNull(),
+  /** Sealed with `API_SECRET_KEY`; plaintext when no key is configured. */
+  refreshToken: text("refresh_token").notNull(),
+  /** Epoch seconds. */
+  expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+  idToken: text("id_token"),
+  tenantId: text("tenant_id").notNull(),
+  tenantName: text("tenant_name").notNull(),
+  connectedAt: timestamp("connected_at", { withTimezone: true }).notNull(),
+});
+
+/**
+ * Issued public-API tokens. Only the hash is ever stored — see
+ * `src/lib/api/tokens.ts`. Formerly `.secrets/api-tokens.json`; see
+ * `src/lib/api/token-store.ts`.
+ */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: businessId(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    /** Last 4 characters of the raw token, so the owner can tell tokens apart in a list. */
+    suffix: text("suffix").notNull(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    createdAt: createdAt(),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("api_tokens_business_id_idx").on(t.businessId),
+    uniqueIndex("api_tokens_token_hash_unique").on(t.tokenHash),
   ],
 );
 

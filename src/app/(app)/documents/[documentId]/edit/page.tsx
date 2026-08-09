@@ -8,7 +8,7 @@ import { getDocumentForEditing, listClientOptions } from "@/lib/documents/querie
 import type { EditorLine } from "@/lib/documents/schema";
 import { DOCUMENT_TYPE_META } from "@/lib/documents/types";
 import { getProductsForPicker } from "@/lib/products/queries";
-import { getDocumentDefaults } from "@/lib/settings/queries";
+import { getDocumentDefaults, listThemes } from "@/lib/settings/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +33,7 @@ export default async function EditDocumentPage({
   const { document, lines } = loaded;
   if (document.status !== "draft") redirect(`/documents/${documentId}`);
 
-  const [clients, defaults, catalogue, numberPreview, canIssue] = await Promise.all([
+  const [clients, defaults, catalogue, numberPreview, canIssue, themes] = await Promise.all([
     listClientOptions(),
     getDocumentDefaults(),
     getProductsForPicker({ limit: 100, currency: document.currency }),
@@ -41,6 +41,7 @@ export default async function EditDocumentPage({
       ? Promise.resolve(document.number)
       : peekNextNumber(document.documentType, user.businessId),
     currentUserCan("send_document"),
+    listThemes(),
   ]);
 
   const options: CatalogueOption[] = catalogue.map((item) => ({
@@ -90,10 +91,12 @@ export default async function EditDocumentPage({
           footerText: document.footerText ?? "",
           paymentInstructions: document.paymentInstructions ?? "",
           depositPercent: document.depositPercent ?? "",
+          themeId: document.themeId ?? "",
           lines: editorLines,
         }}
         clients={clients}
         catalogue={options}
+        themes={themes}
         numberPreview={numberPreview}
         defaultTaxRatePercent={defaults.taxRatePercent}
         defaultPaymentTermsDays={defaults.paymentTermsDays}

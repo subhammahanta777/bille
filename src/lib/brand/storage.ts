@@ -136,6 +136,20 @@ function readR2Config(): R2Config | null {
   return { accountId: accountId!, accessKeyId: accessKeyId!, secretAccessKey: secretAccessKey!, bucket: bucket! };
 }
 
+/**
+ * A network failure, bad credentials, or a bucket that doesn't exist all
+ * surface from the S3 SDK as opaque, differently-shaped errors (a `TypeError`
+ * for "fetch failed", an `AccessDenied`/`NoSuchBucket` service exception for
+ * the rest). Wrapped once here so every caller — the upload action, the
+ * download route, the backup exporter — gets one recognisable, actionable
+ * message instead of raw SDK internals, and the original error is kept as
+ * `cause` for whoever reads the server log.
+ */
+function wrapR2Error(operation: "upload" | "download", cause: unknown): Error {
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  return new Error(`Brand asset storage (R2) failed during ${operation}: ${detail}`, { cause });
+}
+
 let cachedClient: { client: S3Client; accountId: string } | null = null;
 
 /** One client per account id, rebuilt only if the config actually changes. */
@@ -177,9 +191,13 @@ export async function writeBrandFile(
 
   const r2 = readR2Config();
   if (r2) {
-    await r2Client(r2).send(
-      new PutObjectCommand({ Bucket: r2.bucket, Key: storagePath, Body: bytes }),
-    );
+    try {
+      await r2Client(r2).send(
+        new PutObjectCommand({ Bucket: r2.bucket, Key: storagePath, Body: bytes }),
+      );
+    } catch (error) {
+      throw wrapR2Error("upload", error);
+    }
     return storagePath;
   }
 
@@ -201,7 +219,7 @@ export async function readBrandFile(storagePath: string): Promise<Buffer | null>
       return bytes ? Buffer.from(bytes) : null;
     } catch (error) {
       if (error instanceof NoSuchKey) return null;
-      throw error;
+      throw wrapR2Error("download", error);
     }
   }
 

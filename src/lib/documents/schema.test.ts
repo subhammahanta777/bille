@@ -65,6 +65,27 @@ describe("documentInputSchema", () => {
     });
     expect(parsed.success).toBe(false);
   });
+
+  // The editor's per-document theme picker (§5.1.2's document rung) sends
+  // this field directly on the payload it already submits — this is the
+  // contract that wiring relies on.
+  it("accepts a themeId, for the editor's per-document theme override", () => {
+    const parsed = documentInputSchema.safeParse({
+      ...validDocument,
+      themeId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("accepts an empty themeId — 'use the account/document-type default'", () => {
+    const parsed = documentInputSchema.safeParse({ ...validDocument, themeId: "" });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("refuses a themeId that is not a uuid", () => {
+    const parsed = documentInputSchema.safeParse({ ...validDocument, themeId: "not-a-uuid" });
+    expect(parsed.success).toBe(false);
+  });
 });
 
 describe("documentDraftInputSchema", () => {
