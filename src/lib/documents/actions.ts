@@ -25,6 +25,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import {
   attachments,
+  brandAssets,
   documentLineItems,
   documents,
   payments,
@@ -107,6 +108,23 @@ async function defaultThemeId(businessId: string): Promise<string | null> {
   return fallback?.id ?? null;
 }
 
+/** The account-default logo, so a new document is branded without asking. */
+async function defaultBrandAssetId(businessId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ id: settings.defaultBrandAssetId })
+    .from(settings)
+    .where(eq(settings.businessId, businessId))
+    .limit(1);
+  if (row?.id) return row.id;
+
+  const [fallback] = await db
+    .select({ id: brandAssets.id })
+    .from(brandAssets)
+    .where(and(eq(brandAssets.businessId, businessId), eq(brandAssets.isDefault, true)))
+    .limit(1);
+  return fallback?.id ?? null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Create and edit                                                            */
 /* -------------------------------------------------------------------------- */
@@ -175,6 +193,7 @@ export async function saveDocumentAction(
   }));
 
   const themeId = input.themeId || (await defaultThemeId(user.businessId));
+  const brandAssetId = input.brandAssetId || (await defaultBrandAssetId(user.businessId));
   const dueDate = input.dueDate || null;
 
   /*
@@ -208,6 +227,7 @@ export async function saveDocumentAction(
         paymentInstructions: input.paymentInstructions || null,
         reference: input.reference || null,
         themeId: themeId ?? null,
+        brandAssetId: brandAssetId ?? null,
         updatedAt: new Date(),
       };
 

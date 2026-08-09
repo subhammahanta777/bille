@@ -42,74 +42,50 @@
  * of a race to avoid. That is a schema change and this build may not add
  * migrations; see `schemaChangesNeeded` in the final report.
  *
- * ## Why this cannot run as a bare `tsx` script today
+ * ## Why this needed `instrumentation.ts` (now resolved)
  *
- * `generateDueInvoices()` opens with `requirePermission("create_document")`,
- * which reads the session cookie via `next/headers`'s `cookies()`. Verified
- * empirically while building this file: importing `./actions` under a plain
- * `tsx` process throws immediately —
+ * `./actions.ts` opens with `import "server-only"` transitively (via
+ * `@/lib/auth`), which throws unconditionally unless the module graph is
+ * resolved under Next's `react-server` package-export condition — a bare
+ * `tsx`/`node` process never sets that condition, so this file must run
+ * inside the Next server process itself. The repo root's `instrumentation.ts`
+ * now does exactly that: it calls `startRecurringWorker()` (and
+ * `startEmailWorker()`) from `register()`, Next's documented once-at-boot
+ * hook, gated to `process.env.NEXT_RUNTIME === "nodejs"`, so this whole
+ * module tree loads under the same process/condition as the Next server.
  *
- * ```
- * Error: This module cannot be imported from a Client Component module.
- * It should only be used from a Server Component.
- *     at .../node_modules/server-only/index.js:1:7
- *     at .../src/lib/auth/rbac.ts:1:8
- * ```
+ * The second half of the old blocker — `requirePermission()` needing an
+ * *active HTTP request* for `cookies()`, which a queue tick never has — is
+ * why `runDueGeneration()` below calls `generateDueInvoicesForBusinessId()`
+ * (`./actions.ts`), not the session-scoped `generateDueInvoices()`. The
+ * explicit-business-id path takes no session at all, so there is no request
+ * store to be missing.
  *
- * — because `@/lib/auth` imports the `server-only` package, which throws
- * unconditionally unless the module graph is resolved under Next's
- * `react-server` package-export condition. This is the *exact* blocker
- * `src/lib/email/worker.ts` already documents and solves by starting from
- * `instrumentation.ts`'s `register()` hook instead of a standalone script —
- * that file does not exist yet and is outside every build's owned paths so
- * far (see this build's reported blockers).
+ * Every function below is unit-tested at the one seam that does not need a
+ * database — the lock-guard control flow (`withAdvisoryLock`), exercised
+ * with an injected fake lock so the double-fire case is covered without a
+ * database. Anything that touches Postgres, BullMQ or the render/email
+ * pipeline is loaded with a dynamic `import()` inside the function that needs
+ * it (the same idiom `src/lib/email/queue.ts` already uses for the optional
+ * `ioredis` peer dependency), so this module stays importable — and its pure
+ * pieces testable — in a plain Node/vitest process that never touches
+ * `server-only`.
  *
- * Fixing the import condition is not the whole story here, though. Even
- * running inside the Next process, `cookies()` needs an *active HTTP request*
- * — it reads `workAsyncStorage.getStore()`, which a `register()` hook or a
- * BullMQ job callback never has, because neither one is Next handling a
- * request. So `requirePermission()` inside `generateDueInvoices()` will still
- * throw ("no request store") even after `instrumentation.ts` exists. The
- * generator's own doc comment calls itself callable from "a BullMQ repeatable
- * job, and a cron-driven CLI" — true only once something gives that call a
- * request to sit inside, e.g. a small authenticated internal route handler the
- * worker calls over HTTP with a session token minted directly via
- * `insertSession()` (`@/lib/auth/store`, which is deliberately cookie-free).
- * That route handler does not exist and `src/app/api/**` is not an owned path
- * for this build either — reported as a blocker, not silently worked around
- * with a hand-rolled Server Action wire-protocol call, which would be far more
- * fragile than the missing route it's standing in for.
+ * ## Multi-tenant fix
  *
- * Every function below is therefore written to be *correct once that plumbing
- * exists*, and is unit-tested at the one seam that does not need it — the
- * lock-guard control flow (`withAdvisoryLock`), exercised with an injected
- * fake lock so the double-fire case is covered without a database. Anything
- * that touches Postgres, BullMQ or the render/email pipeline is loaded with a
- * dynamic `import()` inside the function that needs it (the same idiom
- * `src/lib/email/queue.ts` already uses for the optional `ioredis` peer
- * dependency), so this module stays importable — and its pure pieces
- * testable — in a plain Node/vitest process that never touches `server-only`.
- *
- * ## Multi-tenant gap (unresolved, on top of the plumbing gap above)
- *
- * `generateDueInvoices()` now scopes its due-list to `requirePermission()`'s
- * caller — one business per call, matching the "every read/write is scoped to
- * the current business" rule the rest of this codebase follows. A single
- * global BullMQ repeatable tick calling it once, as this file does, would
- * therefore only ever generate for whichever one business a minted session
- * token belongs to — every other tenant's due invoices would silently never
- * fire. Fixing that needs either a per-business tick (iterate businesses,
- * mint/impersonate a scope per iteration) or an internal generation path that
- * takes a business id directly instead of reading it off a session — neither
- * of which exists yet, and both are blocked on the same missing
- * `instrumentation.ts` / internal-route plumbing described above. Not fixed
- * here: it is a second, independent blocker on the same already-blocked path,
- * not a regression introduced by the business-scoping itself.
+ * `generateDueInvoices()` (the session-scoped "run now" path) still scopes to
+ * one business per call, matching the "every read/write is scoped to the
+ * current business" rule the rest of this codebase follows. The worker tick
+ * does not call that function: `runDueGeneration()` loops every row in
+ * `businesses` (same shape as `@/lib/reminders/queue.ts`'s
+ * `startReminderScheduler()`) and calls `generateDueInvoicesForBusinessId()`
+ * once per business, inside the same advisory-lock-guarded task, so one tick
+ * generates for every tenant, not just one.
  */
 
 import { hoursToMilliseconds } from "date-fns";
 
-import { clients, documents, recurringInvoices } from "@/db/schema";
+import { businesses, clients, documents, recurringInvoices } from "@/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { documentTypeLabel } from "@/lib/clients/format";
@@ -181,7 +157,7 @@ export async function withAdvisoryLock<T>(
  * `schemaChangesNeeded`) if that gap ever matters in practice.
  */
 export async function runDueGeneration(): Promise<DueGenerationResult> {
-  const { pgClient } = await import("@/db/client");
+  const { pgClient, db } = await import("@/db/client");
 
   const outcome = await pgClient.begin(async (tx) => {
     return withAdvisoryLock(
@@ -192,8 +168,19 @@ export async function runDueGeneration(): Promise<DueGenerationResult> {
         return row?.locked ?? false;
       },
       async () => {
-        const { generateDueInvoices } = await import("./actions");
-        return generateDueInvoices();
+        const { generateDueInvoicesForBusinessId } = await import("./actions");
+        // Same "loop every business, no session" shape as
+        // `@/lib/reminders/queue.ts`'s `startReminderScheduler()` — a queue
+        // tick has no session to scope a single business from, so it must
+        // iterate every business itself rather than call the session-scoped
+        // `generateDueInvoices()`.
+        const rows = await db.select({ id: businesses.id }).from(businesses);
+        const documentIds: string[] = [];
+        for (const { id: businessId } of rows) {
+          const result = await generateDueInvoicesForBusinessId(businessId);
+          documentIds.push(...result.documentIds);
+        }
+        return documentIds;
       },
     );
   });
@@ -207,11 +194,22 @@ export async function runDueGeneration(): Promise<DueGenerationResult> {
     };
   }
 
-  if (outcome.result.documentIds.length > 0) {
-    await autoSendGenerated(outcome.result.documentIds);
+  const documentIds = outcome.result;
+  if (documentIds.length > 0) {
+    await autoSendGenerated(documentIds);
   }
 
-  return { ...outcome.result, skipped: false };
+  return {
+    generated: documentIds.length,
+    documentIds,
+    skipped: false,
+    message:
+      documentIds.length === 0
+        ? "Nothing is due yet — no invoices were generated."
+        : documentIds.length === 1
+          ? "One invoice was generated."
+          : `${documentIds.length} invoices were generated.`,
+  };
 }
 
 /**

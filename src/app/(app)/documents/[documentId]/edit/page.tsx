@@ -8,7 +8,7 @@ import { getDocumentForEditing, listClientOptions } from "@/lib/documents/querie
 import type { EditorLine } from "@/lib/documents/schema";
 import { DOCUMENT_TYPE_META } from "@/lib/documents/types";
 import { getProductsForPicker } from "@/lib/products/queries";
-import { getDocumentDefaults, listThemes } from "@/lib/settings/queries";
+import { getDocumentDefaults, listBrandAssets, listThemes } from "@/lib/settings/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -33,16 +33,18 @@ export default async function EditDocumentPage({
   const { document, lines } = loaded;
   if (document.status !== "draft") redirect(`/documents/${documentId}`);
 
-  const [clients, defaults, catalogue, numberPreview, canIssue, themes] = await Promise.all([
-    listClientOptions(),
-    getDocumentDefaults(),
-    getProductsForPicker({ limit: 100, currency: document.currency }),
-    document.number
-      ? Promise.resolve(document.number)
-      : peekNextNumber(document.documentType, user.businessId),
-    currentUserCan("send_document"),
-    listThemes(),
-  ]);
+  const [clients, defaults, catalogue, numberPreview, canIssue, themes, brandAssets] =
+    await Promise.all([
+      listClientOptions(),
+      getDocumentDefaults(),
+      getProductsForPicker({ limit: 100, currency: document.currency }),
+      document.number
+        ? Promise.resolve(document.number)
+        : peekNextNumber(document.documentType, user.businessId),
+      currentUserCan("send_document"),
+      listThemes(),
+      listBrandAssets(),
+    ]);
 
   const options: CatalogueOption[] = catalogue.map((item) => ({
     id: item.id,
@@ -92,11 +94,13 @@ export default async function EditDocumentPage({
           paymentInstructions: document.paymentInstructions ?? "",
           depositPercent: document.depositPercent ?? "",
           themeId: document.themeId ?? "",
+          brandAssetId: document.brandAssetId ?? "",
           lines: editorLines,
         }}
         clients={clients}
         catalogue={options}
         themes={themes}
+        brandAssets={brandAssets}
         numberPreview={numberPreview}
         defaultTaxRatePercent={defaults.taxRatePercent}
         defaultPaymentTermsDays={defaults.paymentTermsDays}

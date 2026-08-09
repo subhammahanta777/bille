@@ -10,18 +10,15 @@
  * boot, see `scheduleRecurringGeneration`'s doc comment) and then starts the
  * BullMQ `Worker` that processes each tick.
  *
- * **This currently cannot run as a bare `tsx` process, and running it this
- * way will throw immediately on startup.** `./scheduler.ts`'s top-of-file
- * comment has the full explanation and the verified error text; the short
- * version: `runDueGeneration()` eventually calls `generateDueInvoices()`,
- * which imports the `server-only` package (via `@/lib/auth`) and also needs
- * an active Next.js HTTP request for `cookies()` — neither of which a
- * standalone Node process has. This file is written to be correct *once*
- * that plumbing exists (an `instrumentation.ts` boot hook plus, most likely,
- * a small internal route handler the worker calls with a directly-minted
- * session token) — see this build's reported blockers for exactly what is
- * still missing and why it is out of this build's owned paths. Until then,
- * treat this file as the target shape, not a working script.
+ * **Still cannot run as a bare `tsx` process** — `runDueGeneration()`
+ * eventually calls into `./actions.ts`, which imports the `server-only`
+ * package (via `@/lib/auth`), so this module tree only loads under Next's
+ * `react-server` resolution condition. In a deployed instance this file is
+ * not run standalone: the repo root's `instrumentation.ts` calls
+ * `startRecurringWorker()` from `register()` so it shares the Next server
+ * process. Running `npx tsx src/workers/recurring.ts` directly is still only
+ * useful to confirm the file's own shape, not a supported way to run the
+ * worker.
  *
  * Graceful shutdown: SIGINT/SIGTERM close the BullMQ worker (finishes the
  * in-flight tick, stops taking new ones) before the process exits, so a

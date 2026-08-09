@@ -67,6 +67,11 @@ export interface ThemeChoice {
   name: string;
 }
 
+export interface BrandAssetChoice {
+  id: string;
+  name: string;
+}
+
 export interface DocumentEditorProps {
   /** Empty for a new document. */
   documentId?: string;
@@ -84,12 +89,16 @@ export interface DocumentEditorProps {
     depositPercent: string;
     /** Empty for "use the account/document-type default" (§5.1.2's precedence). */
     themeId: string;
+    /** Empty for "use the theme's/account's default" (§5.1.3's precedence). */
+    brandAssetId: string;
     lines: EditorLine[];
   };
   clients: readonly ClientChoice[];
   catalogue: readonly CatalogueOption[];
   /** This business's themes, for the per-document override below. */
   themes: readonly ThemeChoice[];
+  /** This business's logos, for the per-document override below. */
+  brandAssets: readonly BrandAssetChoice[];
   /** What the number will be when this document is issued. */
   numberPreview: string;
   defaultTaxRatePercent: string;
@@ -103,6 +112,7 @@ export function DocumentEditor({
   clients,
   catalogue,
   themes,
+  brandAssets,
   numberPreview,
   defaultTaxRatePercent,
   defaultPaymentTermsDays,
@@ -122,6 +132,7 @@ export function DocumentEditor({
   const [paymentInstructions, setPaymentInstructions] = React.useState(initial.paymentInstructions);
   const [depositPercent, setDepositPercent] = React.useState(initial.depositPercent);
   const [themeId, setThemeId] = React.useState(initial.themeId);
+  const [brandAssetId, setBrandAssetId] = React.useState(initial.brandAssetId);
   const [lines, setLines] = React.useState<EditorLine[]>(
     initial.lines.length > 0 ? initial.lines : [blankLine(defaultTaxRatePercent)],
   );
@@ -184,6 +195,7 @@ export function DocumentEditor({
         paymentInstructions,
         depositPercent,
         themeId,
+        brandAssetId,
         lines: lines.map((line) => ({
           productId: line.productId ?? null,
           description: line.description,
@@ -207,6 +219,7 @@ export function DocumentEditor({
       paymentInstructions,
       depositPercent,
       themeId,
+      brandAssetId,
       lines,
     ],
   );
@@ -340,6 +353,18 @@ export function DocumentEditor({
               hint="Overrides the account and document-type default for this document only."
               onChange={(event) => setThemeId(event.target.value)}
               options={themes.map((theme) => ({ value: theme.id, label: theme.name }))}
+            />
+          ) : null}
+
+          {brandAssets.length > 1 ? (
+            <Select
+              label="Logo"
+              value={brandAssetId}
+              error={errors.brandAssetId}
+              placeholder="Theme default"
+              hint="Overrides the theme and account default logo for this document only."
+              onChange={(event) => setBrandAssetId(event.target.value)}
+              options={brandAssets.map((asset) => ({ value: asset.id, label: asset.name }))}
             />
           ) : null}
         </div>

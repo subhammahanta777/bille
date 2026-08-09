@@ -43,10 +43,20 @@ export interface GenerationResult {
 
 /**
  * Generate an invoice for every active definition whose next run date has
- * arrived. Returns what it did, so the caller can say so.
+ * arrived, for one business. Returns what it did, so the caller can say so.
+ *
+ * `userId` is `null` for a system/background caller (the recurring worker
+ * tick, which has no session) and the audit trail's `created_by_user_id`
+ * / actor come out `null` accordingly — same "explicit override, no session
+ * required" pattern `@/lib/audit/log`'s `record()` uses for its own `userId`
+ * override, and the same shape `@/lib/reminders/queue.ts`'s
+ * `startReminderScheduler()` already uses to call `evaluateReminders(businessId)`
+ * once per business with no session dependency at all.
  */
-export async function generateDueInvoices(): Promise<GenerationResult> {
-  const user = await requirePermission("create_document");
+async function generateDueInvoicesForBusiness(
+  businessId: string,
+  userId: string | null,
+): Promise<GenerationResult> {
   const today = todayIso();
 
   const due = await db
@@ -54,7 +64,7 @@ export async function generateDueInvoices(): Promise<GenerationResult> {
     .from(recurringInvoices)
     .where(
       and(
-        eq(recurringInvoices.businessId, user.businessId),
+        eq(recurringInvoices.businessId, businessId),
         eq(recurringInvoices.isActive, true),
         lte(recurringInvoices.nextRunDate, today),
       ),
@@ -64,12 +74,14 @@ export async function generateDueInvoices(): Promise<GenerationResult> {
   const documentIds: string[] = [];
 
   for (const row of due) {
-    const created = await db.transaction((tx) => generateOne(tx, row.id, user.id, user.businessId));
+    const created = await db.transaction((tx) => generateOne(tx, row.id, userId, businessId));
     if (created) documentIds.push(created);
   }
 
   for (const documentId of documentIds) {
     await recordAudit({
+      businessId,
+      userId,
       entityType: "documents",
       entityId: documentId,
       action: "created",
@@ -89,6 +101,27 @@ export async function generateDueInvoices(): Promise<GenerationResult> {
           ? "One invoice was generated."
           : `${documentIds.length} invoices were generated.`,
   };
+}
+
+/**
+ * Generate an invoice for every active definition whose next run date has
+ * arrived, for the signed-in user's business. The "run now" entry point for
+ * the UI — scopes to `requirePermission()`'s session, as every user-facing
+ * server action must.
+ */
+export async function generateDueInvoices(): Promise<GenerationResult> {
+  const user = await requirePermission("create_document");
+  return generateDueInvoicesForBusiness(user.businessId, user.id);
+}
+
+/**
+ * Same generation, for a caller with no HTTP session — the BullMQ worker
+ * tick. Takes the business id explicitly instead of deriving it from a
+ * cookie, because a queue tick has none. Exported for `./scheduler.ts`,
+ * which loops every business and calls this once per business.
+ */
+export async function generateDueInvoicesForBusinessId(businessId: string): Promise<GenerationResult> {
+  return generateDueInvoicesForBusiness(businessId, null);
 }
 
 /** Generate the next invoice for one definition, whether or not it is due. */
@@ -167,7 +200,7 @@ export async function setRecurringActiveAction(
 async function generateOne(
   tx: Transaction,
   recurringInvoiceId: string,
-  userId: string,
+  userId: string | null,
   businessId: string,
   options: { force?: boolean } = {},
 ): Promise<string | null> {

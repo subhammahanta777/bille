@@ -89,6 +89,7 @@ const documentBaseSchema = z.object({
   paymentInstructions: z.string().trim().max(2000).optional().default(""),
   depositPercent: percentString("Deposit must be between 0 and 100.").optional().or(z.literal("")),
   themeId: z.string().uuid().optional().or(z.literal("")),
+  brandAssetId: z.string().uuid().optional().or(z.literal("")),
 });
 
 const dueDateNotBeforeIssueDate = {

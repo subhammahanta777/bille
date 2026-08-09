@@ -86,6 +86,27 @@ describe("documentInputSchema", () => {
     const parsed = documentInputSchema.safeParse({ ...validDocument, themeId: "not-a-uuid" });
     expect(parsed.success).toBe(false);
   });
+
+  // The editor's per-document logo picker (§5.1.3's document rung) sends
+  // this field directly on the payload it already submits — this is the
+  // contract that wiring relies on.
+  it("accepts a brandAssetId, for the editor's per-document logo override", () => {
+    const parsed = documentInputSchema.safeParse({
+      ...validDocument,
+      brandAssetId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("accepts an empty brandAssetId — 'use the theme's/account's default'", () => {
+    const parsed = documentInputSchema.safeParse({ ...validDocument, brandAssetId: "" });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("refuses a brandAssetId that is not a uuid", () => {
+    const parsed = documentInputSchema.safeParse({ ...validDocument, brandAssetId: "not-a-uuid" });
+    expect(parsed.success).toBe(false);
+  });
 });
 
 describe("documentDraftInputSchema", () => {
