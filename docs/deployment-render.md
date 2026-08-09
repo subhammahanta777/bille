@@ -68,6 +68,30 @@ was written. Do them in any order; they don't depend on each other.
    single most common mistake when wiring Upstash into a BullMQ app — worth
    double-checking before moving on.
 
+### Cloudflare R2 (persistent storage for uploaded logos)
+
+Render's free tier has no persistent disk — anything an app writes to its own
+container filesystem is gone on the next deploy or restart. Uploaded brand
+assets (logos) need somewhere else to live. R2 is genuinely free at this
+scale (10GB storage, no egress fees) and S3-compatible, so `src/lib/brand/storage.ts`
+talks to it with the standard AWS SDK. Verify the no-card claim still holds
+when you sign up.
+
+1. Sign up / log in at [dash.cloudflare.com](https://dash.cloudflare.com).
+2. **R2 Object Storage → Create bucket.** Any name/location works.
+3. **R2 → Manage R2 API Tokens → Create API Token**, scoped to **Object Read
+   & Write**, restricted to that bucket if offered. Copy the **Access Key ID**
+   and **Secret Access Key** it gives you — the secret is shown once.
+4. Note your **Account ID** (shown on the R2 overview page) — it becomes part
+   of the endpoint Bille builds internally
+   (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`), not something you type
+   in directly.
+
+If these four env vars (below) aren't all set, the app falls back to writing
+to local disk instead of failing — correct for local dev, but means a typo
+or missing var in Render fails *silently* (logos just won't persist) rather
+than with an error. Double-check all four made it into Render's dashboard.
+
 ### Render (app hosting)
 
 1. Sign up at [render.com](https://render.com), connecting your GitHub
@@ -96,6 +120,10 @@ that completes), the repo gets pushed to
      after the first deploy, then trigger a redeploy — it's used to build
      links in outgoing emails and PDFs, so it needs to be correct before
      those features matter, not before the very first deploy.
+   - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`
+     — from the Cloudflare R2 setup above. All four or none; a partial set
+     silently falls back to the container's local disk, which then gets
+     wiped on the next deploy.
 3. Deploy. Render builds the Dockerfile and starts the container.
    `deploy/docker-entrypoint.sh` runs database migrations automatically on
    every start (via `drizzle-kit migrate`, which is idempotent — safe to run
@@ -107,22 +135,16 @@ that completes), the repo gets pushed to
 
 ## 4. Creating the first real owner account
 
-At the time of writing, there is no first-run setup wizard yet (that work
-was in progress). Until it lands, the only way to get a real owner account
-into a fresh production database is to insert one directly — ask whoever
-finishes that feature for the current recommended way to do this safely, or
-watch for the setup wizard itself, which is meant to replace this step
-entirely.
+Open `/setup` on the deployed URL and create your own account there — it's
+a real self-serve signup, not a one-time-only bootstrap. **Do not** run
+`pnpm run db:seed` against this database — that script creates a well-known
+test password (`owner@bille.test` / `password123`) and must never touch real
+data.
 
 ## 5. Known gaps in this path
 
 Be aware of these before relying on this deployment for real client data:
 
-- **Uploaded logos do not persist.** Render's free tier has no persistent
-  disk option. Every redeploy or restart wipes anything written to
-  `/app/uploads` inside the container. Fine while getting the app live;
-  needs external object storage (or a paid Render instance with a disk)
-  before real branding assets are uploaded and relied on.
 - **The background worker isn't deployed yet** (see the commented-out
   `bille-worker` service in `render.yaml`) — recurring invoices and payment
   reminders will not fire until it exists and is enabled.

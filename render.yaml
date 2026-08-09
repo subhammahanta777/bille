@@ -51,6 +51,21 @@ services:
       # to build links in emails and PDFs — see src/env.ts.
       - key: APP_URL
         sync: false
+      # Cloudflare R2 (S3-compatible) — where uploaded logos/brand assets are
+      # stored. Required on Render: the free plan has no persistent disk, so
+      # anything written to the container's own filesystem is lost on every
+      # redeploy or restart (see src/lib/brand/storage.ts). All four must be
+      # set together or the app silently falls back to local disk — the same
+      # bug this fixes. Leave unset only for local dev, where that fallback
+      # is intentional.
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
 
   # ---------------------------------------------------------------------------
   # Background worker (recurring invoices, payment reminders) — NOT YET READY.
