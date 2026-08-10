@@ -3,7 +3,8 @@
 import { useActionState, useState, useTransition } from "react";
 
 import { Button, ButtonLink, Card, Input, Select } from "@/components/ui";
-import { emptyBrandAssetState, uploadBrandAssetAction, type BrandAssetFormState } from "@/lib/brand/actions";
+import { uploadBrandAssetAction } from "@/lib/brand/actions";
+import { emptyBrandAssetState, type BrandAssetFormState } from "@/lib/brand/schema";
 import { PLACEMENTS, PLACEMENT_LABELS } from "@/lib/brand/precedence";
 import { setDefaultThemeAction } from "@/lib/settings/actions";
 import type { ThemeSummary } from "@/lib/settings/queries";

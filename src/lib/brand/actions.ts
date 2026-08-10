@@ -34,6 +34,7 @@ import {
 import { record as recordAudit } from "@/lib/audit/log";
 
 import { PLACEMENTS } from "./precedence";
+import type { BrandAssetFormState } from "./schema";
 import { deleteBrandFile, writeBrandFile } from "./storage";
 import { BrandUploadError, validateBrandUpload } from "./validate";
 
@@ -51,14 +52,6 @@ async function guard(): Promise<AuthUser> {
 /* -------------------------------------------------------------------------- */
 /* Upload                                                                     */
 /* -------------------------------------------------------------------------- */
-
-export interface BrandAssetFormState {
-  status: "idle" | "success" | "error";
-  message?: string;
-  fieldErrors?: Partial<Record<"name" | "file" | "placement", string>>;
-}
-
-export const emptyBrandAssetState: BrandAssetFormState = { status: "idle" };
 
 /**
  * Upload a new named brand profile. The first asset an account ever uploads

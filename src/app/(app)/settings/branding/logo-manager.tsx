@@ -18,7 +18,6 @@ import {
 } from "@/components/ui";
 import type { LogoPlacement } from "@/db/schema";
 import {
-  emptyBrandAssetState,
   removeBrandAssetAction,
   replaceBrandAssetAction,
   setBrandAssetPlacementAction,
@@ -26,6 +25,7 @@ import {
   uploadBrandAssetAction,
 } from "@/lib/brand/actions";
 import { brandAssetUrl, PLACEMENTS, PLACEMENT_LABELS } from "@/lib/brand/precedence";
+import { emptyBrandAssetState } from "@/lib/brand/schema";
 import type { BrandAssetSummary } from "@/lib/settings/queries";
 
 const PLACEMENT_OPTIONS = PLACEMENTS.map((value) => ({ value, label: PLACEMENT_LABELS[value] }));
