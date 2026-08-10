@@ -78,8 +78,17 @@ const percent = (name: string) => numeric(name, { precision: 9, scale: 4 });
 export const businesses = pgTable("businesses", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  /** Placeholder for future billing tiers. No billing logic reads this yet. */
+  /**
+   * Billing tier. `free` caps issued invoices per calendar month (see
+   * `src/lib/billing/plan.ts`); `paid` lifts the cap. The cap is only enforced
+   * when billing is actually wired up (`billingEnabled()` in `src/env.ts`), so
+   * a deployment with no Stripe keys never locks anyone out — the tier is shown
+   * and nudged, not enforced, until there is a way to pay.
+   */
   plan: text("plan").notNull().default("free"),
+  /** Set by the Stripe webhook once a subscription exists. Null on the free tier. */
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
   createdAt: createdAt(),
 });
 

@@ -54,6 +54,17 @@ const envSchema = z.object({
    */
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  /**
+   * Stripe billing. All three optional and only useful together: with any of
+   * them unset, billing is *absent* — the free-tier cap is shown and nudged but
+   * never enforced (nobody can be blocked from a feature they have no way to
+   * pay for), the checkout route 404s, and the webhook rejects. Set all three
+   * and the paywall activates. `STRIPE_PRICE_ID` is the recurring $1 price;
+   * `STRIPE_WEBHOOK_SECRET` verifies the webhook signature.
+   */
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_PRICE_ID: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -85,4 +96,14 @@ export const env = loadEnv();
  */
 export function googleSsoConfigured(): boolean {
   return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+}
+
+/**
+ * Whether Stripe billing is wired up. When false the free-tier cap is a nudge,
+ * not a wall — the pricing exists to be seen and the upgrade button explains it
+ * is not live yet, but no account is ever blocked from issuing. Guard every
+ * enforcement and every Stripe call with this.
+ */
+export function billingEnabled(): boolean {
+  return Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_PRICE_ID && env.STRIPE_WEBHOOK_SECRET);
 }

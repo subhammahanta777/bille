@@ -90,7 +90,18 @@ const PUBLIC_PATHS = ["/login", "/"];
  * authorization boundary" (see the module comment) — these routes simply
  * supply their own, the same way every Server Action already does.
  */
-const SELF_GATED_PATHS = ["/setup", "/invite", "/reset", "/forgot-password", "/verify", "/pay"];
+const SELF_GATED_PATHS = [
+  "/setup",
+  "/invite",
+  "/reset",
+  "/forgot-password",
+  "/verify",
+  "/pay",
+  // Public, but reachable signed-in too: a free account has to be able to open
+  // it to upgrade, and a signed-out visitor to see it before deciding. Neither
+  // direction should be redirected, which is exactly what self-gated means.
+  "/pricing",
+];
 
 /** Where a signed-in request for `/` and for `/login` is sent. */
 const HOME_PATH = "/dashboard";

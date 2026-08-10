@@ -36,6 +36,7 @@ import {
 } from "@/db/schema";
 import { isAuthorizationError, requirePermission, type AuthUser } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
+import { canIssueInvoice } from "@/lib/billing/plan";
 import { add, fromMajor, money, subtract, compare, toMajorString, zero } from "@/lib/money/money";
 
 import { saveAttachmentFile, deleteAttachmentFile } from "./attachment-storage";
@@ -176,6 +177,14 @@ export async function saveDocumentAction(
     return failure("Choose a client before issuing this document.", {
       clientId: "Choose a client.",
     });
+  }
+
+  // Free-tier cap: only invoices, only when issuing, only enforced once there
+  // is a way to upgrade. `canIssueInvoice` is a no-op on every other type and
+  // on every deployment without Stripe configured.
+  if (intent === "issue" && input.documentType === "invoice") {
+    const gate = await canIssueInvoice(user.businessId);
+    if (!gate.allowed) return failure(gate.reason ?? "This invoice cannot be issued.");
   }
 
   let totals;
@@ -329,6 +338,14 @@ export async function saveDocumentAction(
 class DocumentNotFound extends Error {}
 class DocumentNotEditable extends Error {}
 
+/**
+ * The free-tier monthly invoice cap stopped this issue. Carries a user-safe
+ * message. Not exported — a `"use server"` module may only export async
+ * functions, and nothing outside this file needs the type; callers surface
+ * `error.message`.
+ */
+class InvoiceQuotaReached extends Error {}
+
 /* -------------------------------------------------------------------------- */
 /* Status transitions                                                         */
 /* -------------------------------------------------------------------------- */
@@ -347,6 +364,14 @@ export async function issueDocumentAction(documentId: string): Promise<void> {
     if (!document) throw new Error("Unknown document.");
     if (document.status !== "draft") return document.number;
     if (!document.clientId) throw new Error("Choose a client before issuing this document.");
+
+    // Same free-tier cap as the create-and-issue path. A draft that already
+    // carries a number (an aborted earlier issue) is being finished, not
+    // issued afresh, so it never re-counts against the month.
+    if (document.documentType === "invoice" && !document.number) {
+      const gate = await canIssueInvoice(user.businessId);
+      if (!gate.allowed) throw new InvoiceQuotaReached(gate.reason ?? "Free plan limit reached.");
+    }
 
     // A draft that was numbered once (an aborted issue) keeps its number rather
     // than burning a second one and leaving a gap in the sequence.

@@ -43,6 +43,13 @@
       "when": 1786353815585,
       "tag": "0005_tenant_document_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1786381512308,
+      "tag": "0006_strange_yellowjacket",
+      "breakpoints": true
     }
   ]
 }

@@ -18,8 +18,9 @@ import {
   Table,
   TextLink,
 } from "@/components/ui";
-import { currentUserCan } from "@/lib/auth";
+import { currentUserCan, requireUser } from "@/lib/auth";
 import { AUDIT_ACTION_LABELS, listAuditEntries } from "@/lib/audit/log";
+import { InvoiceUpgradeNudge } from "@/components/billing/upgrade-nudge";
 import { getDocumentDetail } from "@/lib/documents/queries";
 import {
   DOCUMENT_STATUS_LABELS,
@@ -47,7 +48,8 @@ export async function DocumentDetailView({ documentId }: { documentId: string })
   const document = await getDocumentDetail(documentId);
   if (!document) notFound();
 
-  const [canEdit, canSend, canDelete, canPayments, canCreate, trail] = await Promise.all([
+  const [user, canEdit, canSend, canDelete, canPayments, canCreate, trail] = await Promise.all([
+    requireUser(),
     currentUserCan("edit_document"),
     currentUserCan("send_document"),
     currentUserCan("delete_document"),
@@ -111,6 +113,12 @@ export async function DocumentDetailView({ documentId }: { documentId: string })
             />
           </div>
         }
+      />
+
+      <InvoiceUpgradeNudge
+        businessId={user.businessId}
+        documentType={document.documentType}
+        status={document.status}
       />
 
       <div className="grid grid-cols-1 gap-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

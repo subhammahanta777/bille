@@ -58,6 +58,7 @@ export default async function SettingsPage() {
         <TextLink href="/settings/branding">Branding and themes →</TextLink>
         <TextLink href="/settings/team">Team and devices →</TextLink>
         <TextLink href="/settings/email">Email delivery →</TextLink>
+        <TextLink href="/settings/billing">Plan and billing →</TextLink>
         <TextLink href="/exports">Exports and backups →</TextLink>
       </div>
 
