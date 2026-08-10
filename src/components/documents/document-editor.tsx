@@ -21,13 +21,10 @@ import {
   type EditorLine,
   type LineInput,
 } from "@/lib/documents/schema";
-import {
-  DOCUMENT_TYPES,
-  DOCUMENT_TYPE_META,
-  addDaysIso,
-  type DocumentType,
-} from "@/lib/documents/types";
+import { DOCUMENT_TYPE_META, addDaysIso, type DocumentType } from "@/lib/documents/types";
 import { zero } from "@/lib/money/money";
+
+import { DocumentPreview } from "./document-preview";
 
 /**
  * The document editor (§4.2).
@@ -120,7 +117,16 @@ export function DocumentEditor({
 }: DocumentEditorProps) {
   const [state, formAction, pending] = useActionState(saveDocumentAction, emptyDocumentFormState);
 
-  const [documentType, setDocumentType] = React.useState(initial.documentType);
+  /*
+   * Not state. The type is settled before this screen opens — by the route
+   * (`/invoices/new?type=…`, which every list's own "New …" button sets) or by
+   * the draft being reopened — and the server has already numbered the page
+   * from it: the heading, `numberPreview` and the issue button all come from
+   * that one decision. A dropdown here could change the type without changing
+   * any of them, which is how an editor headed "New invoice", promising
+   * INV-26-002, ends up submitting an estimate.
+   */
+  const documentType = initial.documentType;
   const [clientId, setClientId] = React.useState(initial.clientId);
   const [issueDate, setIssueDate] = React.useState(initial.issueDate);
   const [deliveryDate, setDeliveryDate] = React.useState(initial.deliveryDate);
@@ -227,341 +233,354 @@ export function DocumentEditor({
   const meta = DOCUMENT_TYPE_META[documentType];
 
   return (
-    <form action={formAction} className="flex flex-col gap-lg">
+    /*
+     * Form on the left, the document itself on the right — the preview is a
+     * sibling of the fields, not a separate screen, so a change to a theme, a
+     * logo, a line or a note is visible where it was made.
+     */
+    <form
+      action={formAction}
+      className="grid grid-cols-1 gap-lg xl:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] xl:items-start"
+    >
       <input type="hidden" name="id" value={documentId ?? ""} />
       <input type="hidden" name="payload" value={payload} />
 
-      {state.message ? (
-        <p
-          role="alert"
-          className="rounded-sm border border-ink bg-canvas-parchment px-sm py-xs text-caption-strong text-ink"
-        >
-          <span aria-hidden="true">! </span>
-          {state.message}
-        </p>
-      ) : null}
-
-      <Card>
-        <CardHeader
-          title="Document"
-          description={`Will be numbered ${numberPreview} when issued.`}
-        />
-
-        <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
-          <Select
-            label="Type"
-            value={documentType}
-            onChange={(event) => setDocumentType(event.target.value as DocumentType)}
-            options={DOCUMENT_TYPES.map((type) => ({
-              value: type,
-              label: DOCUMENT_TYPE_META[type].label,
-            }))}
-          />
-
-          <Select
-            label="Client"
-            value={clientId}
-            error={errors.clientId}
-            placeholder="Choose a client"
-            onChange={(event) => {
-              const id = event.target.value;
-              setClientId(id);
-              const chosen = clients.find((client) => client.id === id);
-              if (chosen) {
-                setCurrency(chosen.currency);
-                setDueDate(
-                  addDaysIso(
-                    issueDate,
-                    chosen.defaultPaymentTermsDays ?? defaultPaymentTermsDays,
-                  ),
-                );
-              }
-            }}
-            options={clients.map((client) => ({ value: client.id, label: client.companyName }))}
-          />
-
-          <Input
-            label="Currency"
-            value={currency}
-            error={errors.currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-
-          <Input
-            type="date"
-            label="Issue date"
-            value={issueDate}
-            error={errors.issueDate}
-            onChange={(event) => setIssueDate(event.target.value)}
-          />
-
-          <div className="flex flex-col gap-xxs">
-            <Input
-              type="date"
-              label="Due date"
-              value={dueDate}
-              error={errors.dueDate}
-              onChange={(event) => setDueDate(event.target.value)}
-            />
-            <div className="flex items-center gap-sm">
-              {[7, 14, 30].map((days) => (
-                <TextButton
-                  key={days}
-                  className="text-caption"
-                  onClick={() => setDueDate(addDaysIso(issueDate, days))}
-                >
-                  {days} days
-                </TextButton>
-              ))}
-            </div>
-          </div>
-
-          <Input
-            type="date"
-            label="Delivery date"
-            value={deliveryDate}
-            error={errors.deliveryDate}
-            onChange={(event) => setDeliveryDate(event.target.value)}
-          />
-
-          <Input
-            label="Your reference"
-            value={reference}
-            maxLength={120}
-            hint="The client's purchase order number, if they use one."
-            onChange={(event) => setReference(event.target.value)}
-          />
-
-          {meta.billable ? (
-            <Input
-              label="Deposit requested (%)"
-              value={depositPercent}
-              inputMode="decimal"
-              error={errors.depositPercent}
-              hint="Leave blank for none."
-              onChange={(event) => setDepositPercent(event.target.value)}
-            />
-          ) : null}
-
-          {themes.length > 0 ? (
-            <Select
-              label="Theme"
-              value={themeId}
-              error={errors.themeId}
-              placeholder="Account default"
-              hint="Overrides the account and document-type default for this document only."
-              onChange={(event) => setThemeId(event.target.value)}
-              options={themes.map((theme) => ({ value: theme.id, label: theme.name }))}
-            />
-          ) : null}
-
-          {brandAssets.length > 1 ? (
-            <Select
-              label="Logo"
-              value={brandAssetId}
-              error={errors.brandAssetId}
-              placeholder="Theme default"
-              hint="Overrides the theme and account default logo for this document only."
-              onChange={(event) => setBrandAssetId(event.target.value)}
-              options={brandAssets.map((asset) => ({ value: asset.id, label: asset.name }))}
-            />
-          ) : null}
-        </div>
-      </Card>
-
-      <Card padding="lg">
-        <CardHeader
-          title="Lines"
-          description="Quantity × unit price, less any line discount, plus tax at the rate shown."
-          action={
-            catalogue.length > 0 ? (
-              <Select
-                aria-label="Add from the catalogue"
-                value=""
-                placeholder="Add from catalogue"
-                className="min-w-[220px]"
-                onChange={(event) => {
-                  addCatalogueItem(event.target.value);
-                  event.target.value = "";
-                }}
-                options={catalogue.map((item) => ({ value: item.id, label: item.name }))}
-              />
-            ) : null
-          }
-        />
-
-        <div className="mt-md flex flex-col gap-md">
-          {lines.map((line, index) => (
-            <div
-              key={line.key}
-              className="grid grid-cols-1 gap-sm border-b border-hairline pb-md last:border-b-0 last:pb-0 md:grid-cols-12"
-            >
-              <Input
-                containerClassName="md:col-span-4"
-                label={index === 0 ? "Description" : undefined}
-                aria-label="Description"
-                value={line.description}
-                error={errors[`lines.${index}.description`]}
-                onChange={(event) => updateLine(line.key, { description: event.target.value })}
-              />
-              <Input
-                containerClassName="md:col-span-1"
-                label={index === 0 ? "Qty" : undefined}
-                aria-label="Quantity"
-                inputMode="decimal"
-                value={line.quantity}
-                error={errors[`lines.${index}.quantity`]}
-                onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
-              />
-              <Input
-                containerClassName="md:col-span-1"
-                label={index === 0 ? "Unit" : undefined}
-                aria-label="Unit"
-                value={line.unit ?? ""}
-                onChange={(event) => updateLine(line.key, { unit: event.target.value })}
-              />
-              <Input
-                containerClassName="md:col-span-2"
-                label={index === 0 ? "Unit price" : undefined}
-                aria-label="Unit price"
-                inputMode="decimal"
-                value={line.unitPrice}
-                error={errors[`lines.${index}.unitPrice`]}
-                onChange={(event) => updateLine(line.key, { unitPrice: event.target.value })}
-              />
-              <Input
-                containerClassName="md:col-span-1"
-                label={index === 0 ? "Disc %" : undefined}
-                aria-label="Discount percent"
-                inputMode="decimal"
-                value={line.discountPercent ?? "0"}
-                error={errors[`lines.${index}.discountPercent`]}
-                onChange={(event) => updateLine(line.key, { discountPercent: event.target.value })}
-              />
-              <Input
-                containerClassName="md:col-span-1"
-                label={index === 0 ? "Tax %" : undefined}
-                aria-label="Tax rate percent"
-                inputMode="decimal"
-                value={line.taxRatePercent}
-                error={errors[`lines.${index}.taxRatePercent`]}
-                onChange={(event) => updateLine(line.key, { taxRatePercent: event.target.value })}
-              />
-
-              <div className="flex items-end justify-between gap-sm md:col-span-2 md:justify-end">
-                <span className="tabular-nums text-body text-ink">
-                  {totals?.lines[index] ? (
-                    <MoneyText value={totals.lines[index]!.net} />
-                  ) : (
-                    <MoneyText value={zero(isCurrencyCode(currency) ? currency : "GBP")} />
-                  )}
-                </span>
-                {lines.length > 1 ? (
-                  <TextButton className="text-caption" onClick={() => removeLine(line.key)}>
-                    Remove
-                  </TextButton>
-                ) : null}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {errors.lines ? (
-          <p role="alert" className="mt-sm text-caption-strong text-ink">
+      <div className="flex flex-col gap-lg">
+        {state.message ? (
+          <p
+            role="alert"
+            className="rounded-sm border border-ink bg-canvas-parchment px-sm py-xs text-caption-strong text-ink"
+          >
             <span aria-hidden="true">! </span>
-            {errors.lines}
+            {state.message}
           </p>
         ) : null}
 
-        <div className="mt-md">
-          <Button
-            variant="secondary"
-            size="compact"
-            onClick={() => setLines((current) => [...current, blankLine(defaultTaxRatePercent)])}
-          >
-            Add a line
-          </Button>
-        </div>
-      </Card>
-
-      <div className="grid grid-cols-1 gap-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card>
-          <CardHeader title="Notes and terms" />
-          <div className="mt-md flex flex-col gap-md">
-            <Textarea
-              label="Notes shown on the document"
-              rows={3}
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
+          <CardHeader
+            title="Document"
+            description={`Will be numbered ${numberPreview} when issued.`}
+          />
+
+          <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-col gap-xxs">
+              <span className="text-caption-strong text-ink">Type</span>
+              <p className="rounded-sm border border-hairline bg-canvas-parchment px-sm py-[9px] text-body text-ink">
+                {meta.label}
+              </p>
+            </div>
+
+            <Select
+              label="Client"
+              value={clientId}
+              error={errors.clientId}
+              placeholder="Choose a client"
+              onChange={(event) => {
+                const id = event.target.value;
+                setClientId(id);
+                const chosen = clients.find((client) => client.id === id);
+                if (chosen) {
+                  setCurrency(chosen.currency);
+                  setDueDate(
+                    addDaysIso(
+                      issueDate,
+                      chosen.defaultPaymentTermsDays ?? defaultPaymentTermsDays,
+                    ),
+                  );
+                }
+              }}
+              options={clients.map((client) => ({ value: client.id, label: client.companyName }))}
             />
-            <Textarea
-              label="Payment instructions"
-              rows={2}
-              value={paymentInstructions}
-              hint="Leave blank to use the wording from settings."
-              onChange={(event) => setPaymentInstructions(event.target.value)}
+
+            <Input
+              label="Currency"
+              value={currency}
+              error={errors.currency}
+              maxLength={3}
+              onChange={(event) => setCurrency(event.target.value.toUpperCase())}
             />
-            <Textarea
-              label="Footer"
-              rows={2}
-              value={footerText}
-              onChange={(event) => setFooterText(event.target.value)}
+
+            <Input
+              type="date"
+              label="Issue date"
+              value={issueDate}
+              error={errors.issueDate}
+              onChange={(event) => setIssueDate(event.target.value)}
             />
+
+            <div className="flex flex-col gap-xxs">
+              <Input
+                type="date"
+                label="Due date"
+                value={dueDate}
+                error={errors.dueDate}
+                onChange={(event) => setDueDate(event.target.value)}
+              />
+              <div className="flex items-center gap-sm">
+                {[7, 14, 30].map((days) => (
+                  <TextButton
+                    key={days}
+                    className="text-caption"
+                    onClick={() => setDueDate(addDaysIso(issueDate, days))}
+                  >
+                    {days} days
+                  </TextButton>
+                ))}
+              </div>
+            </div>
+
+            <Input
+              type="date"
+              label="Delivery date"
+              value={deliveryDate}
+              error={errors.deliveryDate}
+              onChange={(event) => setDeliveryDate(event.target.value)}
+            />
+
+            <Input
+              label="Your reference"
+              value={reference}
+              maxLength={120}
+              hint="The client's purchase order number, if they use one."
+              onChange={(event) => setReference(event.target.value)}
+            />
+
+            {meta.billable ? (
+              <Input
+                label="Deposit requested (%)"
+                value={depositPercent}
+                inputMode="decimal"
+                error={errors.depositPercent}
+                hint="Leave blank for none."
+                onChange={(event) => setDepositPercent(event.target.value)}
+              />
+            ) : null}
+
+            {themes.length > 0 ? (
+              <Select
+                label="Theme"
+                value={themeId}
+                error={errors.themeId}
+                placeholder="Account default"
+                hint="Overrides the account and document-type default for this document only."
+                onChange={(event) => setThemeId(event.target.value)}
+                options={themes.map((theme) => ({ value: theme.id, label: theme.name }))}
+              />
+            ) : null}
+
+            {brandAssets.length > 1 ? (
+              <Select
+                label="Logo"
+                value={brandAssetId}
+                error={errors.brandAssetId}
+                placeholder="Theme default"
+                hint="Overrides the theme and account default logo for this document only."
+                onChange={(event) => setBrandAssetId(event.target.value)}
+                options={brandAssets.map((asset) => ({ value: asset.id, label: asset.name }))}
+              />
+            ) : null}
           </div>
         </Card>
 
-        <Card tone="parchment">
-          <CardHeader title="Totals" />
-          {totals ? (
-            <dl className="mt-md flex flex-col gap-sm">
-              <Row label="Subtotal" value={<MoneyText value={totals.subtotal} />} />
-              {totals.discountTotal.amount !== 0 ? (
-                <Row label="Discount" value={<MoneyText value={totals.discountTotal} />} />
-              ) : null}
-              <Row label="Net" value={<MoneyText value={totals.netTotal} />} />
-              {totals.taxBreakdown.map((row) => (
-                <Row
-                  key={row.ratePercent}
-                  label={`Tax at ${row.ratePercent}%`}
-                  value={<MoneyText value={row.tax} />}
+        <Card padding="lg">
+          <CardHeader
+            title="Lines"
+            description="Quantity × unit price, less any line discount, plus tax at the rate shown."
+            action={
+              catalogue.length > 0 ? (
+                <Select
+                  aria-label="Add from the catalogue"
+                  value=""
+                  placeholder="Add from catalogue"
+                  className="min-w-[220px]"
+                  onChange={(event) => {
+                    addCatalogueItem(event.target.value);
+                    event.target.value = "";
+                  }}
+                  options={catalogue.map((item) => ({ value: item.id, label: item.name }))}
                 />
-              ))}
-              <Row
-                label="Total"
-                value={<MoneyText value={totals.total} emphasis="strong" />}
-              />
-              {totals.deposit ? (
-                <>
-                  <Row label="Deposit" value={<MoneyText value={totals.deposit} />} />
-                  <Row
-                    label="Balance after deposit"
-                    value={<MoneyText value={totals.balanceAfterDeposit} />}
-                  />
-                </>
-              ) : null}
-            </dl>
-          ) : (
-            <p className="mt-md text-caption text-ink-muted-80">
-              Finish typing the quantities and prices to see the totals.
+              ) : null
+            }
+          />
+
+          <div className="mt-md flex flex-col gap-md">
+            {lines.map((line, index) => (
+              <div
+                key={line.key}
+                className="grid grid-cols-1 gap-sm border-b border-hairline pb-md last:border-b-0 last:pb-0 md:grid-cols-12"
+              >
+                <Input
+                  containerClassName="md:col-span-4"
+                  label={index === 0 ? "Description" : undefined}
+                  aria-label="Description"
+                  value={line.description}
+                  error={errors[`lines.${index}.description`]}
+                  onChange={(event) => updateLine(line.key, { description: event.target.value })}
+                />
+                <Input
+                  containerClassName="md:col-span-1"
+                  label={index === 0 ? "Qty" : undefined}
+                  aria-label="Quantity"
+                  inputMode="decimal"
+                  value={line.quantity}
+                  error={errors[`lines.${index}.quantity`]}
+                  onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
+                />
+                <Input
+                  containerClassName="md:col-span-1"
+                  label={index === 0 ? "Unit" : undefined}
+                  aria-label="Unit"
+                  value={line.unit ?? ""}
+                  onChange={(event) => updateLine(line.key, { unit: event.target.value })}
+                />
+                <Input
+                  containerClassName="md:col-span-2"
+                  label={index === 0 ? "Unit price" : undefined}
+                  aria-label="Unit price"
+                  inputMode="decimal"
+                  value={line.unitPrice}
+                  error={errors[`lines.${index}.unitPrice`]}
+                  onChange={(event) => updateLine(line.key, { unitPrice: event.target.value })}
+                />
+                <Input
+                  containerClassName="md:col-span-1"
+                  label={index === 0 ? "Disc %" : undefined}
+                  aria-label="Discount percent"
+                  inputMode="decimal"
+                  value={line.discountPercent ?? "0"}
+                  error={errors[`lines.${index}.discountPercent`]}
+                  onChange={(event) => updateLine(line.key, { discountPercent: event.target.value })}
+                />
+                <Input
+                  containerClassName="md:col-span-1"
+                  label={index === 0 ? "Tax %" : undefined}
+                  aria-label="Tax rate percent"
+                  inputMode="decimal"
+                  value={line.taxRatePercent}
+                  error={errors[`lines.${index}.taxRatePercent`]}
+                  onChange={(event) => updateLine(line.key, { taxRatePercent: event.target.value })}
+                />
+
+                <div className="flex items-end justify-between gap-sm md:col-span-2 md:justify-end">
+                  <span className="tabular-nums text-body text-ink">
+                    {totals?.lines[index] ? (
+                      <MoneyText value={totals.lines[index]!.net} />
+                    ) : (
+                      <MoneyText value={zero(isCurrencyCode(currency) ? currency : "GBP")} />
+                    )}
+                  </span>
+                  {lines.length > 1 ? (
+                    <TextButton className="text-caption" onClick={() => removeLine(line.key)}>
+                      Remove
+                    </TextButton>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {errors.lines ? (
+            <p role="alert" className="mt-sm text-caption-strong text-ink">
+              <span aria-hidden="true">! </span>
+              {errors.lines}
             </p>
-          )}
+          ) : null}
+
+          <div className="mt-md">
+            <Button
+              variant="secondary"
+              size="compact"
+              onClick={() => setLines((current) => [...current, blankLine(defaultTaxRatePercent)])}
+            >
+              Add a line
+            </Button>
+          </div>
         </Card>
+
+        <div className="grid grid-cols-1 gap-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <Card>
+            <CardHeader title="Notes and terms" />
+            <div className="mt-md flex flex-col gap-md">
+              <Textarea
+                label="Notes shown on the document"
+                rows={3}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+              />
+              <Textarea
+                label="Payment instructions"
+                rows={2}
+                value={paymentInstructions}
+                hint="Leave blank to use the wording from settings."
+                onChange={(event) => setPaymentInstructions(event.target.value)}
+              />
+              <Textarea
+                label="Footer"
+                rows={2}
+                value={footerText}
+                onChange={(event) => setFooterText(event.target.value)}
+              />
+            </div>
+          </Card>
+
+          <Card tone="parchment">
+            <CardHeader title="Totals" />
+            {totals ? (
+              <dl className="mt-md flex flex-col gap-sm">
+                <Row label="Subtotal" value={<MoneyText value={totals.subtotal} />} />
+                {totals.discountTotal.amount !== 0 ? (
+                  <Row label="Discount" value={<MoneyText value={totals.discountTotal} />} />
+                ) : null}
+                <Row label="Net" value={<MoneyText value={totals.netTotal} />} />
+                {totals.taxBreakdown.map((row) => (
+                  <Row
+                    key={row.ratePercent}
+                    label={`Tax at ${row.ratePercent}%`}
+                    value={<MoneyText value={row.tax} />}
+                  />
+                ))}
+                <Row
+                  label="Total"
+                  value={<MoneyText value={totals.total} emphasis="strong" />}
+                />
+                {totals.deposit ? (
+                  <>
+                    <Row label="Deposit" value={<MoneyText value={totals.deposit} />} />
+                    <Row
+                      label="Balance after deposit"
+                      value={<MoneyText value={totals.balanceAfterDeposit} />}
+                    />
+                  </>
+                ) : null}
+              </dl>
+            ) : (
+              <p className="mt-md text-caption text-ink-muted-80">
+                Finish typing the quantities and prices to see the totals.
+              </p>
+            )}
+          </Card>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-sm">
+          <Button type="submit" name="intent" value="draft" variant="secondary" disabled={pending}>
+            {pending ? "Saving…" : "Save draft"}
+          </Button>
+          {canIssue ? (
+            <Button type="submit" name="intent" value="issue" disabled={pending}>
+              {pending ? "Saving…" : `Issue ${meta.label.toLowerCase()}`}
+            </Button>
+          ) : null}
+          <span className="text-caption text-ink-muted-48">
+            A draft can be changed freely. Issuing allocates {numberPreview} and freezes the figures.
+          </span>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-sm">
-        <Button type="submit" name="intent" value="draft" variant="secondary" disabled={pending}>
-          {pending ? "Saving…" : "Save draft"}
-        </Button>
-        {canIssue ? (
-          <Button type="submit" name="intent" value="issue" disabled={pending}>
-            {pending ? "Saving…" : `Issue ${meta.label.toLowerCase()}`}
-          </Button>
-        ) : null}
-        <span className="text-caption text-ink-muted-48">
-          A draft can be changed freely. Issuing allocates {numberPreview} and freezes the figures.
-        </span>
-      </div>
+      <DocumentPreview
+        payload={payload}
+        documentId={documentId}
+        title={`${meta.label} ${numberPreview} preview`}
+      />
     </form>
   );
 }

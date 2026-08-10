@@ -21,8 +21,13 @@ import { GET as getBrandAsset } from "@/app/api/brand/[assetId]/route";
 import { archiveClientAction, updateClientAction } from "@/lib/clients/actions";
 import { emptyClientFormState } from "@/lib/clients/schema";
 import { getClientById, listClients } from "@/lib/clients/queries";
-import { getDocumentDetail, getDocumentForEditing, listDocuments } from "@/lib/documents/queries";
-import { buildDocumentRenderModel } from "@/lib/render/view";
+import {
+  documentNumberForBusiness,
+  getDocumentDetail,
+  getDocumentForEditing,
+  listDocuments,
+} from "@/lib/documents/queries";
+import { buildDocumentRenderModel, buildEditorRenderModel } from "@/lib/render/view";
 import { issueDocumentAction, recordPaymentAction } from "@/lib/documents/actions";
 import { emptyPaymentFormState } from "@/lib/documents/schema";
 import { parseExpenseFilters } from "@/lib/expenses/filters";
@@ -169,6 +174,44 @@ describe("cross-tenant isolation", () => {
     // authenticated route has to pass the scope.
     expect(await buildDocumentRenderModel(a.document.id, { businessId: b.business.id })).toBeNull();
     expect(await buildDocumentRenderModel(a.document.id, { businessId: a.business.id })).not.toBeNull();
+
+    // The live editor preview builds its model from *browser-supplied* ids, so
+    // A's client id posted by B must resolve to no client at all rather than
+    // print A's company name and billing address on B's sheet.
+    const leakedClient = await buildEditorRenderModel(
+      {
+        documentType: "invoice",
+        clientId: a.client.id,
+        issueDate: todayIso(),
+        deliveryDate: "",
+        dueDate: "",
+        currency: "GBP",
+        reference: "",
+        notes: "",
+        footerText: "",
+        paymentInstructions: "",
+        depositPercent: "",
+        themeId: "",
+        brandAssetId: "",
+        lines: [
+          {
+            productId: null,
+            description: "Consulting",
+            quantity: "1",
+            unit: "",
+            unitPrice: "100",
+            discountPercent: "0",
+            taxRatePercent: "20",
+          },
+        ],
+      },
+      { businessId: b.business.id, number: "INV-0001", createdByName: null },
+    );
+    expect(leakedClient.view.client).toBeNull();
+    expect(leakedClient.view.totals.total.amount).toBe(12_000);
+
+    // The number the preview prints is never taken from the request either.
+    expect(await documentNumberForBusiness(a.document.id, b.business.id)).toBeNull();
 
     // recordPaymentAction against A's document, while signed in as B.
     const paymentForm = new FormData();

@@ -31,6 +31,7 @@ import {
 } from "@/db/schema";
 import { add, money, subtract, zero, type Money } from "@/lib/money/money";
 import { resolveBranding, brandAssetDataUri } from "@/lib/brand/resolve";
+import { totalsFor, type DocumentInput } from "@/lib/documents/schema";
 import { PAYMENT_METHOD_LABELS } from "@/lib/documents/types";
 
 import { compactLines } from "./format";
@@ -289,6 +290,134 @@ export async function buildDocumentRenderModel(
       paymentMethods: buildPaymentMethods(settingsRow),
       taxNote: settingsRow?.taxNote ?? null,
       signature,
+    },
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Live editor preview                                                        */
+/* -------------------------------------------------------------------------- */
+
+export interface EditorRenderModelOptions {
+  businessId: string;
+  /** What the document will be numbered when issued, or its number already. */
+  number: string | null;
+  /** Whoever is typing — they are the one who would sign it. */
+  createdByName: string | null;
+}
+
+/**
+ * The same model for a document that **does not exist yet** (§5.1.3 again, one
+ * rung earlier): the editor's unsaved input, the account's settings, and the
+ * branding those choices resolve to.
+ *
+ * Deliberately built here rather than in a second module: it reuses every
+ * builder above, so the sheet drawn beside the form is assembled from the same
+ * parts as the sheet the PDF prints — and there is no second place for a
+ * business address or a bank block to be shaped differently.
+ *
+ * Totals come from `totalsFor`, which is what the action stores and what the
+ * editor's own summary shows. It **throws** on input the money engine cannot
+ * parse (a half-typed "1."), which is the caller's cue to keep showing the
+ * last good render rather than an error.
+ */
+export async function buildEditorRenderModel(
+  input: DocumentInput,
+  options: EditorRenderModelOptions,
+): Promise<DocumentRenderModel> {
+  const totals = totalsFor(input);
+  const currency = input.currency;
+
+  const [clientRow, settingsRow, branding] = await Promise.all([
+    input.clientId
+      ? db
+          .select()
+          .from(clients)
+          // Tenant-scoped: the client id arrives from the browser, so a
+          // harvested uuid from another business must resolve to nothing
+          // rather than print that business's address on this preview.
+          .where(and(eq(clients.id, input.clientId), eq(clients.businessId, options.businessId)))
+          .limit(1)
+          .then((rows) => rows[0] ?? null)
+      : Promise.resolve(null),
+    db
+      .select()
+      .from(settings)
+      .where(eq(settings.businessId, options.businessId))
+      .limit(1)
+      .then((rows) => rows[0] ?? null),
+    // Same scoping argument for the theme and logo ids; `resolveBranding`
+    // only ever considers rows belonging to this business.
+    resolveBranding({
+      businessId: options.businessId,
+      documentType: input.documentType,
+      themeId: input.themeId || null,
+      brandAssetId: input.brandAssetId || null,
+    }),
+  ]);
+
+  const theme = resolveRenderTheme(
+    branding.theme as ThemeRowLike | null,
+    branding.asset as BrandAssetRowLike | null,
+  );
+  const logo = await buildLogo(branding, theme.logo);
+
+  return {
+    theme,
+    view: {
+      id: "preview",
+      documentType: input.documentType,
+      status: "draft",
+      number: options.number,
+      reference: input.reference || null,
+      issueDate: input.issueDate,
+      deliveryDate: input.deliveryDate || null,
+      dueDate: input.dueDate || null,
+      currency,
+      locale: settingsRow?.defaultLocale || "en-GB",
+      business: buildBusiness(settingsRow),
+      client: buildClient(clientRow),
+      logo,
+      lines: input.lines.map((line, index) => {
+        const computed = totals.lines[index]!;
+        return {
+          id: `preview-${index}`,
+          position: index + 1,
+          description: line.description,
+          quantity: line.quantity,
+          unit: line.unit || null,
+          unitPrice: line.unitPrice,
+          discountPercent: line.discountPercent,
+          taxRatePercent: line.taxRatePercent,
+          gross: computed.gross,
+          discount: computed.discount,
+          net: computed.net,
+          tax: computed.tax,
+          total: add(computed.net, computed.tax),
+        };
+      }),
+      totals: {
+        subtotal: totals.subtotal,
+        discountTotal: totals.discountTotal,
+        netTotal: totals.netTotal,
+        taxBreakdown: totals.taxBreakdown,
+        taxTotal: totals.taxTotal,
+        total: totals.total,
+        deposit: totals.deposit,
+        depositPercent: totals.deposit ? input.depositPercent || null : null,
+        balanceAfterDeposit: totals.balanceAfterDeposit,
+        // Nothing unsaved has been paid against it.
+        amountPaid: zero(currency),
+        balanceDue: totals.total,
+      },
+      notes: input.notes || null,
+      footerText: input.footerText || null,
+      paymentInstructions:
+        input.paymentInstructions?.trim() || settingsRow?.paymentInstructions || null,
+      bank: buildBank(settingsRow),
+      paymentMethods: buildPaymentMethods(settingsRow),
+      taxNote: settingsRow?.taxNote ?? null,
+      signature: buildSignature(options.createdByName),
     },
   };
 }

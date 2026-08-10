@@ -660,6 +660,27 @@ export async function getDocumentForEditing(id: string) {
   return { document, lines };
 }
 
+/**
+ * The number already allocated to one draft, if any — what the live preview
+ * prints on the sheet instead of the *next* number in the series. Tenant-scoped
+ * and uuid-guarded like every read here; an id from another business, or a
+ * malformed one, answers `null` rather than leaking that it exists.
+ */
+export async function documentNumberForBusiness(
+  id: string,
+  businessId: string,
+): Promise<string | null> {
+  if (!isUuid(id)) return null;
+
+  const [row] = await db
+    .select({ number: documents.number })
+    .from(documents)
+    .where(and(eq(documents.id, id), eq(documents.businessId, businessId)))
+    .limit(1);
+
+  return row?.number ?? null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Pickers                                                                    */
 /* -------------------------------------------------------------------------- */
