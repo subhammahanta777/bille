@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import * as React from "react";
 import { useActionState } from "react";
 
@@ -277,6 +278,14 @@ export function DocumentEditor({
           >
             <span aria-hidden="true">! </span>
             {state.message}
+            {state.upgrade ? (
+              <>
+                {" "}
+                <Link href="/settings/billing" className="text-caption-strong text-action">
+                  See plans →
+                </Link>
+              </>
+            ) : null}
           </p>
         ) : null}
 

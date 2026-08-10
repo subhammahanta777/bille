@@ -204,7 +204,12 @@ export async function saveDocumentAction(
   // on every deployment without Stripe configured.
   if (intent === "issue" && input.documentType === "invoice") {
     const gate = await canIssueInvoice(user.businessId);
-    if (!gate.allowed) return failure(gate.reason ?? "This invoice cannot be issued.");
+    // `upgrade: true` so the editor can offer a plans link beside the refusal
+    // rather than a dead-end message. `failure()` only carries fieldErrors, so
+    // build the state directly for this one case.
+    if (!gate.allowed) {
+      return { status: "error", message: gate.reason ?? "This invoice cannot be issued.", upgrade: true };
+    }
   }
 
   let totals;

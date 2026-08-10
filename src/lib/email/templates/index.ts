@@ -30,6 +30,7 @@ import {
   renderVerification,
 } from "./account";
 import { renderDocumentDelivery, renderPaymentReminder } from "./documents";
+import { renderRecurringGenerated } from "./recurring-generated";
 
 /** `Money` as it survives JSON. Minor units are integers, never floats. */
 const moneySchema = z.object({
@@ -88,6 +89,14 @@ const documentDeliverySchema = z.object({
   message: optionalText(4000),
   paymentInstructions: optionalText(2000),
   locale: z.string().trim().min(2).max(20).optional(),
+});
+
+const recurringGeneratedSchema = z.object({
+  name: optionalText(200),
+  scheduleName: z.string().trim().min(1).max(200),
+  documentNumber: optionalText(60),
+  clientName: z.string().trim().min(1).max(200),
+  viewUrl: url,
 });
 
 const paymentReminderSchema = z.object({
@@ -199,6 +208,19 @@ export const TEMPLATE_REGISTRY: Registry = {
       daysOverdue: 7,
     }),
   },
+  recurring_generated: {
+    label: "Recurring invoice drafted",
+    description: "Tells the owner a recurring schedule has drafted an invoice to review.",
+    schema: recurringGeneratedSchema as unknown as z.ZodType<EmailTemplateData["recurring_generated"]>,
+    render: renderRecurringGenerated,
+    sample: () => ({
+      name: "Alex Rowe",
+      scheduleName: "Acme monthly retainer",
+      documentNumber: null,
+      clientName: "Sample Client Ltd",
+      viewUrl: "https://example.invalid/invoices/sample-id",
+    }),
+  },
 };
 
 export class EmailTemplateError extends Error {
@@ -246,3 +268,4 @@ export const TEMPLATE_CHOICES = EMAIL_TEMPLATES.map((name) => ({
 
 export { renderInvitation, renderPasswordReset, renderSecurityNotice, renderVerification };
 export { renderDocumentDelivery, renderPaymentReminder };
+export { renderRecurringGenerated };

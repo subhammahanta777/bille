@@ -15,9 +15,17 @@ const BRAND: EmailBrand = {
 describe("template registry", () => {
   it("has one entry, one choice, and one sample per declared template name", () => {
     expect(Object.keys(TEMPLATE_REGISTRY).sort()).toEqual(
-      ["verification", "invitation", "password_reset", "security_notice", "document_delivery", "payment_reminder"].sort(),
+      [
+        "verification",
+        "invitation",
+        "password_reset",
+        "security_notice",
+        "document_delivery",
+        "payment_reminder",
+        "recurring_generated",
+      ].sort(),
     );
-    expect(TEMPLATE_CHOICES).toHaveLength(6);
+    expect(TEMPLATE_CHOICES).toHaveLength(7);
   });
 
   it.each(TEMPLATE_CHOICES.map((choice) => choice.value))(

@@ -195,6 +195,11 @@ export function ClaimRunner({ verified }: { verified: boolean }) {
           <ButtonLink href={next.href} className="mt-lg">
             {next.label}
           </ButtonLink>
+          {/* A first-time visitor has nothing on the dashboard yet; give them the
+              other way out — back to the builder to start one from scratch. */}
+          <p className="mt-sm text-caption">
+            <TextLink href="/">Start a fresh invoice</TextLink>
+          </p>
         </Card>
       ) : null}
 

@@ -199,6 +199,13 @@ export interface DocumentFormState {
   message?: string;
   /** Keyed by field path, e.g. "clientId" or "lines.0.description". */
   fieldErrors?: Record<string, string>;
+  /**
+   * Set when the failure is the free-tier invoice cap, so the editor can offer
+   * an upgrade link beside the message instead of a dead end. Harmless when
+   * billing is off — the cap only fires while enforced, and the link just
+   * points at the plans page regardless.
+   */
+  upgrade?: boolean;
 }
 
 export const emptyDocumentFormState: DocumentFormState = { status: "idle" };

@@ -26,6 +26,7 @@ export const EMAIL_TEMPLATES = [
   "security_notice",
   "document_delivery",
   "payment_reminder",
+  "recurring_generated",
 ] as const;
 
 export type EmailTemplateName = (typeof EMAIL_TEMPLATES)[number];
@@ -110,6 +111,20 @@ export interface PaymentReminderData {
   locale?: string;
 }
 
+export interface RecurringGeneratedData {
+  /** The owner's name, when known — the greeting addresses them. */
+  name?: string | null;
+  /** The recurring definition that drafted this invoice, e.g. "Acme retainer". */
+  scheduleName: string;
+  /** The invoice number when one was allocated; null for a draft, which has none yet. */
+  documentNumber?: string | null;
+  clientName: string;
+  /** Absolute link to the owner's *authenticated* document view — this is the
+   * owner's own notice, not the client's, so it is the in-app route, never the
+   * public `/pay/[token]` link a client-facing template would use. */
+  viewUrl: string;
+}
+
 /** The data each template requires, keyed by template name. */
 export interface EmailTemplateData {
   verification: VerificationData;
@@ -118,6 +133,7 @@ export interface EmailTemplateData {
   security_notice: SecurityNoticeData;
   document_delivery: DocumentDeliveryData;
   payment_reminder: PaymentReminderData;
+  recurring_generated: RecurringGeneratedData;
 }
 
 /* -------------------------------------------------------------------------- */

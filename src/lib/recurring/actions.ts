@@ -18,8 +18,9 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, asc, eq, lte } from "drizzle-orm";
+import { and, asc, eq, inArray, lte } from "drizzle-orm";
 
+import { env } from "@/env";
 import { db, type Transaction } from "@/db/client";
 import {
   documentLineItems,
@@ -28,11 +29,14 @@ import {
   products,
   recurringInvoiceLineItems,
   recurringInvoices,
+  users,
   type StoredTaxBreakdownRow,
 } from "@/db/schema";
 import { requirePermission, ResourceNotFoundError } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
+import { documentHref } from "@/lib/clients/format";
 import { allocateNumber } from "@/lib/documents/numbering";
+import { queueEmail } from "@/lib/email/queue";
 import { add } from "@/lib/money/money";
 import { money, toMajorString } from "@/lib/money/money";
 import { calculateDocumentTotals } from "@/lib/money/totals";
@@ -184,6 +188,12 @@ async function generateDueInvoicesForBusiness(
     });
   }
 
+  // The "run now" paths return their result to a user watching the screen; a
+  // background tick (userId === null) drafts into the void, so it is the only
+  // path that has to *tell* someone. Do it here, best-effort — the drafts have
+  // already committed and a mail failure must never undo them.
+  if (userId === null) await notifyOwnerOfDraftInvoices(businessId, documentIds);
+
   // `refresh()` invalidates the caller's UI cache, and only works inside a
   // request/Server Action. The background worker tick (userId === null) has no
   // request, so calling it there throws "refresh can only be called from
@@ -201,6 +211,78 @@ async function generateDueInvoicesForBusiness(
           ? "One invoice was generated."
           : `${documentIds.length} invoices were generated.`,
   };
+}
+
+/**
+ * Tell the business owner that the background tick just drafted invoices.
+ *
+ * Only *drafts* are announced. An `autoSend` definition's invoice is issued and
+ * mailed to the client by `scheduler.ts`'s auto-send step, so there is nothing
+ * for the owner to review-and-send and telling them to would be wrong — the
+ * `status = "draft"` filter keeps this to exactly the "nobody was told" case.
+ *
+ * Best-effort by construction: the drafts have already committed, so any
+ * failure here — no owner row, the mail transport being down — is logged and
+ * swallowed rather than allowed to bubble up and fail the generation. That is
+ * also what makes it inert-safe: with no SMTP/queue configured, `queueEmail`
+ * degrades gracefully on its own and generation still succeeds.
+ */
+async function notifyOwnerOfDraftInvoices(
+  businessId: string,
+  documentIds: string[],
+): Promise<void> {
+  if (documentIds.length === 0) return;
+
+  try {
+    // No session in this path, so the recipient is resolved by role the same
+    // way the reminder scheduler resolves its (client) recipient by row —
+    // there is exactly one owner per business.
+    const [owner] = await db
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(
+        and(eq(users.businessId, businessId), eq(users.role, "owner"), eq(users.isActive, true)),
+      )
+      .limit(1);
+    if (!owner) return;
+
+    const drafts = await db
+      .select({
+        id: documents.id,
+        number: documents.number,
+        scheduleName: recurringInvoices.name,
+        clientName: clients.companyName,
+      })
+      .from(documents)
+      .innerJoin(recurringInvoices, eq(recurringInvoices.id, documents.recurringInvoiceId))
+      .leftJoin(clients, eq(clients.id, documents.clientId))
+      .where(and(inArray(documents.id, documentIds), eq(documents.status, "draft")));
+
+    const appUrl = env.APP_URL.replace(/\/+$/, "");
+
+    for (const draft of drafts) {
+      await queueEmail(
+        "recurring_generated",
+        { address: owner.email, name: owner.name },
+        {
+          name: owner.name,
+          scheduleName: draft.scheduleName,
+          documentNumber: draft.number,
+          clientName: draft.clientName ?? "your client",
+          // Recurring definitions only ever produce invoices, so this is always
+          // the `/invoices/[id]` owner route — the owner's authenticated view,
+          // never the public `/pay/[token]` link a client-facing mail would use.
+          viewUrl: `${appUrl}${documentHref("invoice", draft.id)}`,
+        },
+        { businessId, entityType: "documents", entityId: draft.id },
+      );
+    }
+  } catch (error) {
+    console.error(
+      `Recurring generation: could not notify the owner of business ${businessId}; the drafts are unaffected.`,
+      error,
+    );
+  }
 }
 
 /**

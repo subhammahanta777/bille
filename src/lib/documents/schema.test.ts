@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { toMajorString } from "@/lib/money/money";
 
-import { documentDraftInputSchema, documentInputSchema, paymentInputSchema, totalsFor } from "./schema";
+import {
+  documentDraftInputSchema,
+  documentInputSchema,
+  emptyDocumentFormState,
+  paymentInputSchema,
+  totalsFor,
+} from "./schema";
 
 const validDocument = {
   documentType: "invoice",
@@ -203,6 +209,15 @@ describe("totalsFor", () => {
     });
 
     expect(totals.deposit).toBeNull();
+  });
+});
+
+describe("emptyDocumentFormState", () => {
+  // The optional `upgrade` flag (for the cap-wall plans link) must not disturb
+  // the idle starting state the editor seeds `useActionState` with.
+  it("is idle with no upgrade flag set", () => {
+    expect(emptyDocumentFormState.status).toBe("idle");
+    expect(emptyDocumentFormState.upgrade).toBeUndefined();
   });
 });
 
