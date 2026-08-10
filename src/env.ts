@@ -38,6 +38,14 @@ const envSchema = z.object({
    * a value reaches into client-forgeable territory (the bug this fixes).
    */
   TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
+  /**
+   * Resend API key. When set, outbound mail goes over Resend's HTTPS API
+   * instead of SMTP — required on hosts (Render, most PaaS) that block
+   * outbound SMTP ports, where nodemailer just times out. The `from` address
+   * still comes from the SMTP/system config, so it must be a domain verified
+   * in Resend.
+   */
+  RESEND_API_KEY: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

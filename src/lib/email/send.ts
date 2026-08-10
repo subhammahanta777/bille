@@ -36,6 +36,7 @@ import { readStoredSmtpConfig } from "./credential-store";
 import { writeToMailbox } from "./mailbox";
 import { resolveBrand } from "./brand";
 import { readSettingsRow } from "./settings-read";
+import { deliverViaResend } from "./resend";
 import { deliverViaSmtp } from "./transport";
 import { EmailTemplateError, renderTemplate } from "./templates";
 import { isSmtpConfigured } from "./types";
@@ -229,6 +230,31 @@ export async function sendEmail<K extends EmailTemplateName>(
         errorCode: null,
       };
     }
+  }
+
+  // Resend takes precedence over SMTP for real sends: Render (and most PaaS)
+  // block outbound SMTP ports, so nodemailer just times out there. Same
+  // rendered `mail`, delivered over HTTPS instead.
+  if (env.RESEND_API_KEY) {
+    const resend = await deliverViaResend(env.RESEND_API_KEY, mail);
+    await recordAudit({
+      ...auditEntity(),
+      action: resend.ok ? "sent" : "status_changed",
+      summary: resend.ok
+        ? `"${rendered.subject}" sent to ${recipients.join(", ")} via Resend.`
+        : `"${rendered.subject}" failed to send to ${recipients.join(", ")} via Resend: ${resend.error}`,
+    });
+    return {
+      status: resend.ok ? "sent" : "failed",
+      channel: "smtp",
+      template,
+      recipients,
+      subject: rendered.subject,
+      messageId: resend.ok ? resend.id : null,
+      mailboxPath: null,
+      error: resend.ok ? null : resend.error,
+      errorCode: null,
+    };
   }
 
   // `useMailbox` is false only when `isSmtpConfigured(config)` is true, which
