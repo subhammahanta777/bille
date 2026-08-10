@@ -19,6 +19,14 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   if (process.env.NEXT_PHASE === "phase-production-build") return;
 
+  // A positive, always-emitted marker. Its *absence* from the logs is itself
+  // the diagnosis: this file only runs when Next resolves it as a sibling of
+  // the app directory (`src/`, since the app is `src/app` — the same reason
+  // `src/proxy.ts` lives where it does). While it sat at the repo root the
+  // standalone production server never loaded it, so nothing here started and
+  // queued email was enqueued to Redis but never processed.
+  console.log("[instrumentation] register() running — starting workers");
+
   const { startEmailWorker } = await import("@/lib/email/worker");
   const { startRecurringWorker } = await import("@/lib/recurring/worker");
   const { scheduleRecurringGeneration } = await import("@/lib/recurring/scheduler");
@@ -27,12 +35,16 @@ export async function register() {
   // Each start*/schedule* call already logs its own failure and resolves to
   // null/void rather than throwing (see each module's own doc comment) — a
   // missing Redis in local dev must not block the Next server from booting.
-  await startEmailWorker().catch((error) => {
-    console.error("[instrumentation] email worker did not start:", error);
-  });
+  await startEmailWorker()
+    .then(() => console.log("[instrumentation] email worker started"))
+    .catch((error) => {
+      console.error("[instrumentation] email worker did not start:", error);
+    });
   await scheduleRecurringGeneration();
   await startRecurringWorker().catch((error) => {
     console.error("[instrumentation] recurring worker did not start:", error);
   });
   await startReminderScheduler();
+
+  console.log("[instrumentation] worker startup complete");
 }
