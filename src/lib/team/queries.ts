@@ -9,7 +9,7 @@ import "server-only";
  * first line of every export.
  */
 
-import { asc, count, eq, gt, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, sql } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { sessions, users, type UserPermissions, type UserRole } from "@/db/schema";
@@ -46,7 +46,7 @@ export interface TeamMember {
 
 /** Everyone with an account, owners first, then alphabetically. */
 export async function listTeamMembers(): Promise<TeamMember[]> {
-  await requireOwner();
+  const owner = await requireOwner();
 
   const rows = await db
     .select({
@@ -61,6 +61,7 @@ export async function listTeamMembers(): Promise<TeamMember[]> {
       activeSessions: liveSessionCount,
     })
     .from(users)
+    .where(eq(users.businessId, owner.businessId))
     .orderBy(sql`case when ${users.role} = 'owner' then 0 else 1 end`, asc(users.name));
 
   return rows;
@@ -68,7 +69,7 @@ export async function listTeamMembers(): Promise<TeamMember[]> {
 
 /** One member, for the edit form. */
 export async function getTeamMember(userId: string): Promise<TeamMember | null> {
-  await requireOwner();
+  const owner = await requireOwner();
 
   const [row] = await db
     .select({
@@ -83,7 +84,7 @@ export async function getTeamMember(userId: string): Promise<TeamMember | null> 
       activeSessions: liveSessionCount,
     })
     .from(users)
-    .where(eq(users.id, userId))
+    .where(and(eq(users.id, userId), eq(users.businessId, owner.businessId)))
     .limit(1);
 
   return row ?? null;
@@ -97,24 +98,33 @@ export async function getTeamMember(userId: string): Promise<TeamMember | null> 
  * settings nobody can ever change again, recoverable only with `psql`.
  */
 export async function countActiveOwners(): Promise<number> {
-  await requireOwner();
+  const owner = await requireOwner();
 
   const [row] = await db
     .select({ value: count() })
     .from(users)
-    .where(sql`${users.role} = 'owner' and ${users.isActive}`);
+    .where(
+      and(
+        eq(users.businessId, owner.businessId),
+        eq(users.role, "owner"),
+        eq(users.isActive, true),
+      ),
+    );
 
   return row?.value ?? 0;
 }
 
 /** Live sessions across the business, for the device list. */
 export async function countLiveSessions(): Promise<number> {
-  await requireOwner();
+  const owner = await requireOwner();
 
   const [row] = await db
     .select({ value: count() })
     .from(sessions)
-    .where(gt(sessions.expiresAt, new Date()));
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(
+      and(eq(users.businessId, owner.businessId), gt(sessions.expiresAt, new Date())),
+    );
 
   return row?.value ?? 0;
 }

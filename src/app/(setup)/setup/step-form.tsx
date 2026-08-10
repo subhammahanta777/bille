@@ -10,6 +10,7 @@ export interface StepFormState {
   status: "idle" | "error" | "success";
   message?: string;
   fieldErrors?: Record<string, string>;
+  values?: { name?: string; email?: string };
 }
 
 /**

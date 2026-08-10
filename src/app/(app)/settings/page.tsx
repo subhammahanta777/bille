@@ -57,6 +57,8 @@ export default async function SettingsPage() {
         <TextLink href="/settings/numbering">Numbering →</TextLink>
         <TextLink href="/settings/branding">Branding and themes →</TextLink>
         <TextLink href="/settings/team">Team and devices →</TextLink>
+        <TextLink href="/settings/email">Email delivery →</TextLink>
+        <TextLink href="/exports">Exports and backups →</TextLink>
       </div>
 
       <div className="flex flex-col gap-lg">
@@ -131,12 +133,11 @@ export default async function SettingsPage() {
         <Card tone="parchment">
           <CardHeader
             title="Email delivery and integrations"
-            description="Not configured in this build."
+            description="Delivery settings and optional accounting connections."
           />
           <p className="mt-md max-w-[64ch] text-body text-ink-muted-80">
-            Sending documents by email, automatic payment reminders and the accounting
-            integrations described in §5 are not wired up yet. Documents can be created, issued,
-            tracked and paid without them; nothing on this page pretends otherwise.
+            Configure document delivery and reminders under <TextLink href="/settings/email">email delivery</TextLink>.
+            Account verification, invitations, and password resets use Bille&apos;s platform mail service.
           </p>
         </Card>
       </div>

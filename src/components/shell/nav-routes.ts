@@ -74,6 +74,7 @@ export const FOOTER_COLUMNS: readonly FooterColumn[] = [
       { href: "/settings", label: "Settings" },
       { href: "/settings/branding", label: "Branding and themes" },
       { href: "/settings/team", label: "Team" },
+      { href: "/exports", label: "Exports and backups" },
     ],
   },
 ];

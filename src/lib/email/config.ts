@@ -294,7 +294,10 @@ export function resolveSystemEmailConfig(env: SystemEnvEmailInput): EmailConfig 
     : null;
 
   const fromAddress = present(env.SYSTEM_MAIL_FROM_ADDRESS);
-  const fromName = present(env.SYSTEM_MAIL_FROM_NAME) ?? undefined;
+  // Account-lifecycle messages are Bille product mail. Keeping this identity
+  // in code prevents a stale deployment variable from silently misspelling
+  // the public brand in every verification, reset and invitation message.
+  const fromName = "Bille";
   const from: EmailAddress | null = isEmailAddress(fromAddress)
     ? { name: fromName, address: fromAddress as string }
     : null;

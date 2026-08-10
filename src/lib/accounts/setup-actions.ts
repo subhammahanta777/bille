@@ -87,10 +87,12 @@ export async function createOwnerAction(
   });
 
   if (!parsed.success) {
+    const values = { name: text(formData, "name"), email: text(formData, "email") };
     return {
       status: "error",
       message: "Check the highlighted fields.",
       fieldErrors: fieldErrorsFrom(parsed.error),
+      values,
     };
   }
 
@@ -152,6 +154,7 @@ export async function createOwnerAction(
         status: "error",
         message: "That email is already registered. Sign in instead.",
         fieldErrors: { email: "Already registered." },
+        values: { name: input.name, email: input.email },
       };
     }
     throw error;

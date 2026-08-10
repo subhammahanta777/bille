@@ -36,6 +36,13 @@
       "when": 1786307339950,
       "tag": "0004_credential_stores",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1786353815585,
+      "tag": "0005_tenant_document_numbers",
+      "breakpoints": true
     }
   ]
 }

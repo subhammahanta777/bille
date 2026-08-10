@@ -89,7 +89,7 @@ const PUBLIC_PATHS = ["/login", "/"];
  * authorization boundary" (see the module comment) — these routes simply
  * supply their own, the same way every Server Action already does.
  */
-const SELF_GATED_PATHS = ["/setup", "/invite", "/reset", "/verify", "/pay"];
+const SELF_GATED_PATHS = ["/setup", "/invite", "/reset", "/forgot-password", "/verify", "/pay"];
 
 /** Where a signed-in request for `/` and for `/login` is sent. */
 const HOME_PATH = "/dashboard";

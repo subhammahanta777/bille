@@ -47,8 +47,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       </p>
 
       <p className="mt-xs text-center text-caption text-ink-muted-48">
-        Trouble signing in? The account owner can reset your password and sign your
-        other devices out.
+        Trouble signing in? <TextLink href="/forgot-password">Reset your password</TextLink>.
       </p>
     </>
   );

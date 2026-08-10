@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import {
   Badge,
+  ButtonLink,
   EmptyState,
   MoneyText,
   PageHeader,
@@ -54,13 +55,21 @@ export default async function RecurringPage() {
               ? "One definition is due to be generated."
               : `${dueCount} definitions are due to be generated.`
         }
-        action={canCreate && definitions.length > 0 ? <RunDueButton /> : null}
+        action={
+          canCreate ? (
+            <div className="flex items-center gap-sm">
+              {definitions.length > 0 ? <RunDueButton /> : null}
+              <ButtonLink href="/recurring/new" size="compact">New recurring invoice</ButtonLink>
+            </div>
+          ) : null
+        }
       />
 
       {definitions.length === 0 ? (
         <EmptyState
           title="No recurring billing set up"
           description="A recurring definition holds a client, a set of lines and a schedule, and produces an invoice at every interval."
+          action={canCreate ? <TextLink href="/recurring/new">Create a recurring invoice</TextLink> : undefined}
         />
       ) : (
         <div className="rounded-lg border border-hairline">

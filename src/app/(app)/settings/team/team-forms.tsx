@@ -11,11 +11,13 @@ import {
   Checkbox,
   Input,
   Select,
+  Textarea,
   TextButton,
 } from "@/components/ui";
+import { createInvitationAction } from "@/lib/invitations/actions";
+import { emptyAccountFormState } from "@/lib/accounts/schema";
 import {
   changeOwnPasswordAction,
-  inviteMemberAction,
   removeMemberAction,
   resetMemberPasswordAction,
   signOutMemberEverywhereAction,
@@ -57,18 +59,18 @@ function Banner({ state }: { state: TeamFormState }) {
 }
 
 export function InviteMemberForm() {
-  const [state, action, pending] = useActionState(inviteMemberAction, emptyTeamFormState);
+  const [state, action, pending] = useActionState(createInvitationAction, emptyAccountFormState);
   const errors = state.fieldErrors ?? {};
   const [open, setOpen] = React.useState(false);
 
   return (
     <Card>
       <CardHeader
-        title="Add someone"
-        description="Create an account and hand the password over directly."
+        title="Invite someone"
+        description="Send a single-use invitation. They choose their own password and arrive verified."
         action={
           <TextButton onClick={() => setOpen((value) => !value)}>
-            {open ? "Close" : "Add a person"}
+            {open ? "Close" : "Invite a person"}
           </TextButton>
         }
       />
@@ -88,27 +90,30 @@ export function InviteMemberForm() {
               defaultValue=""
               error={errors.email}
             />
-            <Select name="role" label="Role" defaultValue="team_member" options={ROLE_OPTIONS} />
-            <Input
-              name="password"
-              type="password"
-              label="Initial password"
-              required
-              autoComplete="new-password"
-              error={errors.password}
-              hint="At least 12 characters. Ask them to change it after their first sign-in."
+            <Select
+              name="role"
+              label="Role"
+              defaultValue="team_member"
+              options={ROLE_OPTIONS.filter((option) => option.value !== "owner")}
+            />
+            <Textarea
+              name="message"
+              label="Personal message"
+              rows={3}
+              containerClassName="sm:col-span-2"
+              error={errors.message}
             />
           </fieldset>
 
           <div>
             <Button type="submit" size="compact" disabled={pending}>
-              {pending ? "Creating…" : "Create the account"}
+              {pending ? "Sending…" : "Send invitation"}
             </Button>
           </div>
 
           <p className="text-caption text-ink-muted-48">
-            There is no email delivery in this build, so no invitation is sent. The account works
-            immediately and the password is whatever you set here.
+            The link expires and can be used once. Opening it proves control of the invited address,
+            so the new account does not need a second verification email.
           </p>
         </form>
       ) : null}

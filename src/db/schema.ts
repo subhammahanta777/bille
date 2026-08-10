@@ -600,7 +600,7 @@ export const documents = pgTable(
     index("documents_number_idx").on(t.number),
     // Numbering continuity: a number is unique within its document type.
     uniqueIndex("documents_type_number_unique")
-      .on(t.documentType, t.number)
+      .on(t.businessId, t.documentType, t.number)
       .where(sql`${t.number} is not null`),
   ],
 );

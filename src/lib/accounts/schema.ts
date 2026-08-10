@@ -64,6 +64,8 @@ export interface AccountFormState {
   status: "idle" | "error" | "success";
   message?: string;
   fieldErrors?: Record<string, string>;
+  /** Safe values to repopulate after a failed action; never contains passwords. */
+  values?: { name?: string; email?: string };
 }
 
 export const emptyAccountFormState: AccountFormState = { status: "idle" };

@@ -19,6 +19,7 @@
 
 import { eq, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { db } from "@/db/client";
@@ -296,8 +297,5 @@ export async function confirmVerificationAction(
   // reconciles. This marks it stale so that click always refetches live.
   refresh();
 
-  return {
-    status: "success",
-    message: isAddressChange ? "Email address confirmed and updated." : "Email address confirmed.",
-  };
+  redirect("/dashboard");
 }

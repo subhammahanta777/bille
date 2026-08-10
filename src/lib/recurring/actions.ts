@@ -17,12 +17,15 @@
  */
 
 import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
 import { and, asc, eq, lte } from "drizzle-orm";
 
 import { db, type Transaction } from "@/db/client";
 import {
   documentLineItems,
   documents,
+  clients,
+  products,
   recurringInvoiceLineItems,
   recurringInvoices,
   type StoredTaxBreakdownRow,
@@ -31,6 +34,7 @@ import { requirePermission, ResourceNotFoundError } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
 import { allocateNumber } from "@/lib/documents/numbering";
 import { add } from "@/lib/money/money";
+import { money, toMajorString } from "@/lib/money/money";
 import { calculateDocumentTotals } from "@/lib/money/totals";
 
 import { addDays, advance, hasFinished, isUuid, todayIso } from "./types";
@@ -39,6 +43,97 @@ export interface GenerationResult {
   generated: number;
   documentIds: string[];
   message: string;
+}
+
+export interface RecurringFormState {
+  status: "idle" | "error";
+  message?: string;
+}
+
+/** Create the minimal useful recurring definition from one catalogue item. */
+export async function createRecurringInvoiceAction(
+  _previous: RecurringFormState,
+  formData: FormData,
+): Promise<RecurringFormState> {
+  const user = await requirePermission("create_document");
+  const name = String(formData.get("name") ?? "").trim();
+  const clientId = String(formData.get("clientId") ?? "");
+  const productId = String(formData.get("productId") ?? "");
+  const interval = String(formData.get("interval") ?? "monthly");
+  const startDate = String(formData.get("startDate") ?? "");
+  const quantity = String(formData.get("quantity") ?? "1").trim();
+  const dueInDays = Number.parseInt(String(formData.get("dueInDays") ?? "14"), 10);
+  const intervalCount = Number.parseInt(String(formData.get("intervalCount") ?? "1"), 10);
+
+  if (!name || !isUuid(clientId) || !isUuid(productId) || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+    return { status: "error", message: "Complete the name, client, product, and first invoice date." };
+  }
+  if (!(["weekly", "monthly", "quarterly", "yearly"] as const).includes(interval as never)) {
+    return { status: "error", message: "Choose a valid schedule." };
+  }
+  if (!Number.isInteger(intervalCount) || intervalCount < 1 || intervalCount > 100) {
+    return { status: "error", message: "The interval count must be between 1 and 100." };
+  }
+  if (!Number.isInteger(dueInDays) || dueInDays < 0 || dueInDays > 365) {
+    return { status: "error", message: "Payment terms must be between 0 and 365 days." };
+  }
+  if (!/^\d+(?:\.\d{1,6})?$/.test(quantity) || Number(quantity) <= 0) {
+    return { status: "error", message: "Quantity must be greater than zero." };
+  }
+
+  const [client, product] = await Promise.all([
+    db.select().from(clients).where(and(eq(clients.id, clientId), eq(clients.businessId, user.businessId))).limit(1),
+    db.select().from(products).where(and(eq(products.id, productId), eq(products.businessId, user.businessId))).limit(1),
+  ]);
+  if (!client[0] || !product[0] || product[0].isArchived) {
+    return { status: "error", message: "That client or product is no longer available." };
+  }
+  if (client[0].currency !== product[0].currency) {
+    return { status: "error", message: "Choose a product priced in the client's currency." };
+  }
+
+  const definitionId = await db.transaction(async (tx) => {
+    const [definition] = await tx
+      .insert(recurringInvoices)
+      .values({
+        businessId: user.businessId,
+        name,
+        clientId,
+        interval: interval as "weekly" | "monthly" | "quarterly" | "yearly",
+        intervalCount,
+        startDate,
+        nextRunDate: startDate,
+        currency: client[0].currency,
+        dueInDays,
+        autoSend: formData.get("autoSend") === "on",
+        createdByUserId: user.id,
+      })
+      .returning({ id: recurringInvoices.id });
+    if (!definition) throw new Error("Recurring definition was not created.");
+
+    await tx.insert(recurringInvoiceLineItems).values({
+      recurringInvoiceId: definition.id,
+      productId: product[0].id,
+      description: product[0].description
+        ? `${product[0].name} — ${product[0].description}`
+        : product[0].name,
+      quantity,
+      unit: product[0].defaultUnit,
+      unitPrice: toMajorString(money(product[0].defaultUnitPrice, product[0].currency)),
+      discountPercent: "0",
+      taxRatePercent: product[0].defaultTaxRatePercent,
+      sortOrder: 0,
+    });
+    return definition.id;
+  });
+
+  await recordAudit({
+    entityType: "recurring_invoices",
+    entityId: definitionId,
+    action: "created",
+    summary: `Recurring definition ${name} created.`,
+  });
+  redirect("/recurring");
 }
 
 /**

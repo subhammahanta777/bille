@@ -1,0 +1,2 @@
+DROP INDEX "documents_type_number_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "documents_type_number_unique" ON "documents" USING btree ("business_id","document_type","number") WHERE "documents"."number" is not null;

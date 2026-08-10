@@ -23,7 +23,7 @@ import { emptyClientFormState } from "@/lib/clients/schema";
 import { getClientById, listClients } from "@/lib/clients/queries";
 import { getDocumentDetail, getDocumentForEditing, listDocuments } from "@/lib/documents/queries";
 import { buildDocumentRenderModel } from "@/lib/render/view";
-import { recordPaymentAction } from "@/lib/documents/actions";
+import { issueDocumentAction, recordPaymentAction } from "@/lib/documents/actions";
 import { emptyPaymentFormState } from "@/lib/documents/schema";
 import { parseExpenseFilters } from "@/lib/expenses/filters";
 import { getExpenseById, listExpenses } from "@/lib/expenses/queries";
@@ -33,8 +33,9 @@ import { emptyProductFormValues, idleProductFormState } from "@/lib/products/sch
 import { todayIso } from "@/lib/documents/types";
 import { writeBrandFile } from "@/lib/brand/storage";
 import { db } from "@/db/client";
-import { brandAssets, themes } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { brandAssets, documents, themes } from "@/db/schema";
+import { eq, inArray } from "drizzle-orm";
+import { countActiveOwners, countLiveSessions, getTeamMember, listTeamMembers } from "@/lib/team/queries";
 
 import { signInAs } from "../support/auth";
 import {
@@ -82,6 +83,19 @@ async function seedTenant() {
 }
 
 describe("cross-tenant isolation", () => {
+  it("an owner sees only members and sessions from their own business", async () => {
+    const a = await seedTenant();
+    const b = await seedTenant();
+
+    await signInAs(b.owner.id);
+
+    const members = await listTeamMembers();
+    expect(members.map((member) => member.id)).toEqual([b.owner.id]);
+    expect(await getTeamMember(a.owner.id)).toBeNull();
+    expect(await countActiveOwners()).toBe(1);
+    expect(await countLiveSessions()).toBe(1);
+  });
+
   it("business B cannot reach any of business A's resources through queries, actions, or the v1 API", async () => {
     const a = await seedTenant();
     const b = await seedTenant();
@@ -252,5 +266,68 @@ describe("default logo/theme independence across tenants", () => {
         isDefault: true,
       }),
     ).resolves.toBeTruthy();
+  });
+});
+
+describe("document-number independence across tenants", () => {
+  it("two businesses can issue the same document number", async () => {
+    const a = await createBusiness();
+    const b = await createBusiness();
+    const aClient = await createClient({ businessId: a.id });
+    const bClient = await createClient({ businessId: b.id });
+
+    await expect(
+      createDocument({
+        businessId: a.id,
+        clientId: aClient.id,
+        totalMinor: 100,
+        issueDate: todayIso(),
+        number: "INV-26-001",
+      }),
+    ).resolves.toBeTruthy();
+    await expect(
+      createDocument({
+        businessId: b.id,
+        clientId: bClient.id,
+        totalMinor: 100,
+        issueDate: todayIso(),
+        number: "INV-26-001",
+      }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("two tenants can issue their first invoice through the real action", async () => {
+    const a = await createBusiness();
+    const b = await createBusiness();
+    const aOwner = await createUser({ businessId: a.id });
+    const bOwner = await createUser({ businessId: b.id });
+    const aClient = await createClient({ businessId: a.id });
+    const bClient = await createClient({ businessId: b.id });
+    const aDraft = await createDocument({
+      businessId: a.id,
+      clientId: aClient.id,
+      status: "draft",
+      totalMinor: 100,
+      issueDate: todayIso(),
+    });
+    const bDraft = await createDocument({
+      businessId: b.id,
+      clientId: bClient.id,
+      status: "draft",
+      totalMinor: 100,
+      issueDate: todayIso(),
+    });
+
+    await signInAs(aOwner.id);
+    await issueDocumentAction(aDraft.id);
+    await signInAs(bOwner.id);
+    await issueDocumentAction(bDraft.id);
+
+    const issued = await db
+      .select({ businessId: documents.businessId, number: documents.number, status: documents.status })
+      .from(documents)
+      .where(inArray(documents.id, [aDraft.id, bDraft.id]));
+    expect(issued).toHaveLength(2);
+    expect(issued.every((row) => row.number === "INV-26-001" && row.status === "unpaid")).toBe(true);
   });
 });

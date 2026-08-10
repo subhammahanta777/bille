@@ -43,7 +43,7 @@ export default async function EmailSettingsPage() {
     <>
       <PageHeader
         title="Email delivery"
-        subtitle="The mail server and sender identity behind verification, invitations, receipts and reminders."
+        subtitle="Configure mail sent by this business to clients. Bille account emails use the platform delivery service."
       />
 
       <div className="mb-lg">
@@ -72,7 +72,8 @@ export default async function EmailSettingsPage() {
               </ul>
             )}
             <p className="text-caption text-ink-muted-48">
-              Signed in as {user.email} ({user.role}).
+              Verification, invitation, and password-reset emails are delivered separately by
+              Bille and do not depend on the business SMTP status above. Signed in as {user.email} ({user.role}).
             </p>
           </div>
         </Card>

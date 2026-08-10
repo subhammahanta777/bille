@@ -23,6 +23,7 @@ export function OwnerForm() {
             required
             autoFocus
             error={state.fieldErrors?.name}
+            defaultValue={state.values?.name ?? ""}
           />
           <Input
             name="email"
@@ -32,6 +33,7 @@ export function OwnerForm() {
             inputMode="email"
             required
             error={state.fieldErrors?.email}
+            defaultValue={state.values?.email ?? ""}
           />
           <Input
             name="password"

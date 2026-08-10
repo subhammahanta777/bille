@@ -16,10 +16,14 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import { documents, recurringInvoiceLineItems, recurringInvoices } from "@/db/schema";
-import { generateDueInvoicesForBusinessId } from "@/lib/recurring/actions";
+import {
+  createRecurringInvoiceAction,
+  generateDueInvoicesForBusinessId,
+} from "@/lib/recurring/actions";
 import { runDueGeneration } from "@/lib/recurring/scheduler";
 
-import { createClient, isoDateOffset } from "../support/fixtures";
+import { signInAs } from "../support/auth";
+import { createClient, createProduct, createUser, isoDateOffset } from "../support/fixtures";
 
 /** A minimal due, active, one-line recurring definition for `clientId`. */
 async function createDueRecurringInvoice(businessId: string, clientId: string) {
@@ -110,5 +114,48 @@ describe("recurring generation, scoped by business", () => {
         ),
     );
     expect(generatedBusinessIds).toEqual(new Set([businessA, businessB]));
+  });
+});
+
+describe("recurring definition creation", () => {
+  it("creates a tenant-scoped definition and catalogue line", async () => {
+    const client = await createClient({ currency: "GBP" });
+    const owner = await createUser({ businessId: client.businessId });
+    const product = await createProduct({
+      businessId: client.businessId,
+      currency: "GBP",
+      defaultUnitPrice: 12_345,
+    });
+    await signInAs(owner.id);
+
+    const form = new FormData();
+    form.set("name", "Monthly care");
+    form.set("clientId", client.id);
+    form.set("productId", product.id);
+    form.set("quantity", "2");
+    form.set("interval", "monthly");
+    form.set("intervalCount", "1");
+    form.set("startDate", isoDateOffset(0));
+    form.set("dueInDays", "14");
+
+    await expect(
+      createRecurringInvoiceAction({ status: "idle" }, form),
+    ).rejects.toThrow("NEXT_REDIRECT to /recurring");
+
+    const [definition] = await db
+      .select()
+      .from(recurringInvoices)
+      .where(eq(recurringInvoices.businessId, client.businessId));
+    expect(definition).toMatchObject({
+      name: "Monthly care",
+      clientId: client.id,
+      currency: "GBP",
+      dueInDays: 14,
+    });
+    const [line] = await db
+      .select()
+      .from(recurringInvoiceLineItems)
+      .where(eq(recurringInvoiceLineItems.recurringInvoiceId, definition!.id));
+    expect(line).toMatchObject({ productId: product.id, quantity: "2.000000", unitPrice: "123.450000" });
   });
 });

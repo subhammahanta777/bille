@@ -15,6 +15,8 @@
  * and completes later.
  */
 
+import { randomUUID } from "node:crypto";
+
 import { refresh } from "next/cache";
 import { z } from "zod";
 
@@ -90,7 +92,9 @@ export async function sendDocumentAction(
     try {
       await issueDocumentAction(documentId);
     } catch (error) {
-      return failure(error instanceof Error ? error.message : "This document could not be issued.");
+      const reference = randomUUID();
+      console.error("Document issue failed before delivery", { reference, documentId, error });
+      return failure(`This document could not be issued. Try again (reference ${reference}).`);
     }
     document = await getDocumentDetail(documentId);
     if (!document) return failure("That document could not be found.");
@@ -172,7 +176,9 @@ export async function sendDocumentAction(
   refresh();
 
   if (result.status === "failed") {
-    return failure(`The document was issued, but the email could not be sent: ${result.error ?? "unknown error"}.`);
+    const reference = randomUUID();
+    console.error("Document delivery failed", { reference, documentId, error: result.error });
+    return failure(`The document was issued, but the email could not be sent. Try again (reference ${reference}).`);
   }
 
   return {
