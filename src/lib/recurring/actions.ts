@@ -89,7 +89,12 @@ async function generateDueInvoicesForBusiness(
     });
   }
 
-  refresh();
+  // `refresh()` invalidates the caller's UI cache, and only works inside a
+  // request/Server Action. The background worker tick (userId === null) has no
+  // request, so calling it there throws "refresh can only be called from
+  // within a Server Action" and fails the whole generation. Only the
+  // session-scoped "run now" path (a real userId) has a UI to refresh.
+  if (userId !== null) refresh();
 
   return {
     generated: documentIds.length,
