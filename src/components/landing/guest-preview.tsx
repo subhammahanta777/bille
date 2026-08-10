@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { Button } from "@/components/ui";
+import { Button, TextButton } from "@/components/ui";
 import type { GuestDraft } from "@/lib/landing/draft";
 
 /**
@@ -126,84 +126,67 @@ export function GuestPreview({ draft, title }: GuestPreviewProps) {
        */
       : "This is how your invoice will look.";
 
+  const html = rendered?.html ?? null;
+
   return (
-    <div className="flex min-w-0 flex-col gap-xs lg:sticky lg:top-lg">
-      <div className="flex items-baseline justify-between gap-sm">
+    <div className="flex min-w-0 flex-col gap-xs xl:sticky xl:top-lg">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-sm gap-y-xxs">
         <span className="text-caption-strong text-ink">Preview</span>
-        <span aria-live="polite" className="text-caption text-ink-muted-48 lg:text-right">
-          {status}
-        </span>
+        <div className="flex items-baseline gap-sm">
+          <span aria-live="polite" className="text-caption text-ink-muted-48">
+            {status}
+          </span>
+          {html ? <ExpandButton html={html} title={title} /> : null}
+        </div>
       </div>
 
-      {/*
-        One fetch, two places to put the result. Below the `lg` breakpoint an A4
-        page scaled into a phone-width column comes out around 0.47 — unreadable
-        at arm's length, and it buries the form it is meant to accompany — so the
-        small-screen half hides the sheet behind a button and gives it the full
-        viewport in a dialog. Both halves read the same `rendered` state, so the
-        breakpoint costs no extra request. A `display: none` container measures
-        zero, and `Sheet` ignores a zero width rather than collapsing to scale 0,
-        so whichever half is hidden picks up the right scale from its
-        ResizeObserver the moment it is shown.
-      */}
-      <div className="hidden lg:block">
-        <Sheet html={rendered?.html ?? null} title={title} />
-      </div>
-
-      <div className="lg:hidden">
-        <MobileSheet html={rendered?.html ?? null} title={title} />
-      </div>
+      <Sheet html={html} title={title} />
     </div>
   );
 }
 
-function MobileSheet({ html, title }: { html: string | null; title: string }) {
+/**
+ * The sheet at true page width, in a full-viewport modal.
+ *
+ * Beside the form the sheet is scaled to fit its column; this is how someone
+ * reads the fine print before they hand over an account for it. The iframe is
+ * mounted only while the dialog is open — a closed `<dialog>` is
+ * `display: none`, and an iframe there still lays out its whole document, which
+ * on every visit that never taps Expand would be an A4 page rendered for nobody.
+ */
+function ExpandButton({ html, title }: { html: string; title: string }) {
   const dialogRef = React.useRef<HTMLDialogElement>(null);
-  /*
-   * The sheet inside is mounted only while the dialog is open — a closed
-   * dialog is `display: none`, and an iframe there still parses and lays out
-   * its whole document. On every desktop visit, where this dialog is never
-   * opened, that would be an entire A4 page rendered for nobody.
-   */
   const [open, setOpen] = React.useState(false);
 
   return (
     <>
-      <Button
-        variant="secondary"
-        fullWidth
+      <TextButton
+        className="text-caption"
         onClick={() => {
           setOpen(true);
           dialogRef.current?.showModal();
         }}
       >
-        Preview invoice
-      </Button>
+        Expand
+      </TextButton>
 
-      {/*
-        A native `<dialog>` opened with `showModal()`: the focus trap, the
-        initial focus, Escape-to-close and the inert backdrop are all the
-        platform's, and none of them are worth re-implementing.
-      */}
       <dialog
         ref={dialogRef}
         aria-label={title}
         onClose={() => setOpen(false)}
-        className="fixed inset-0 m-0 h-[100dvh] max-h-[100dvh] w-full max-w-full border-0 bg-canvas p-0 backdrop:bg-ink/40"
+        className="m-0 h-[100dvh] max-h-[100dvh] w-full max-w-full border-0 bg-canvas p-0 backdrop:bg-ink/40"
       >
         <div className="flex h-full flex-col">
           <div className="flex items-center justify-between gap-sm border-b border-hairline px-md py-sm">
             <span className="text-caption-strong text-ink">{title}</span>
-            <Button
-              variant="secondary"
-              size="compact"
-              onClick={() => dialogRef.current?.close()}
-            >
+            <Button variant="secondary" size="compact" onClick={() => dialogRef.current?.close()}>
               Close
             </Button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-md">
-            {open ? <Sheet html={html} title={title} /> : null}
+          <div className="min-h-0 flex-1 overflow-auto bg-canvas-parchment p-md">
+            <div className="mx-auto w-full max-w-[794px]">
+              {open ? <Sheet html={html} title={title} /> : null}
+            </div>
           </div>
         </div>
       </dialog>
@@ -234,7 +217,10 @@ function Sheet({ html, title }: { html: string | null; title: string }) {
   React.useEffect(() => {
     const measure = () => {
       const width = frameRef.current?.clientWidth ?? 0;
-      if (width > 0) setScale(width / PAGE_WIDTH_PX);
+      // Never past 1.0: the sheet is the PDF, and rendering it larger than it
+      // prints is a quiet lie about the file. A wide column caps at real size;
+      // Expand is where you go for more.
+      if (width > 0) setScale(Math.min(width / PAGE_WIDTH_PX, 1));
     };
 
     measure();
@@ -250,10 +236,15 @@ function Sheet({ html, title }: { html: string | null; title: string }) {
   }, []);
 
   return (
+    // A scrolling viewport, not a reserved A4 box. `height: PAGE_HEIGHT * scale`
+    // stood a full page in the layout however little was on it — the "blank
+    // parchment under the invoice". Capping to the viewport and scrolling the
+    // overflow means a one-line invoice takes one line's worth of attention and
+    // a long one still fits, without measuring a sandboxed frame we cannot read.
     <div
       ref={frameRef}
-      className="overflow-hidden rounded-sm border border-hairline bg-canvas-parchment"
-      style={{ height: PAGE_HEIGHT_PX * scale }}
+      className="overflow-auto rounded-sm border border-hairline bg-canvas-parchment"
+      style={{ height: Math.min(PAGE_HEIGHT_PX * scale, PAGE_HEIGHT_PX), maxHeight: "calc(100dvh - 9rem)" }}
     >
       {html === null ? (
         <p className="p-md text-caption text-ink-muted-48">

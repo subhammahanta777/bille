@@ -205,7 +205,9 @@ function Sheet({ html, title }: { html: string | null; title: string }) {
   React.useEffect(() => {
     const measure = () => {
       const width = frameRef.current?.clientWidth ?? 0;
-      if (width > 0) setScale(width / PAGE_WIDTH_PX);
+      // Never past 1.0 — the sheet is the PDF, and rendering it larger than it
+      // prints misrepresents the file. Expand is where a wide screen goes for more.
+      if (width > 0) setScale(Math.min(width / PAGE_WIDTH_PX, 1));
     };
 
     measure();
@@ -221,10 +223,12 @@ function Sheet({ html, title }: { html: string | null; title: string }) {
   }, []);
 
   return (
+    // A scrolling viewport capped to the screen, not a reserved full-A4 box:
+    // a short document no longer stands a whole blank page in the layout.
     <div
       ref={frameRef}
-      className="overflow-hidden rounded-sm border border-hairline bg-canvas-parchment"
-      style={{ height: PAGE_HEIGHT_PX * scale }}
+      className="overflow-auto rounded-sm border border-hairline bg-canvas-parchment"
+      style={{ height: PAGE_HEIGHT_PX * scale, maxHeight: "calc(100dvh - 9rem)" }}
     >
       {html === null ? (
         <p className="p-md text-caption text-ink-muted-48">

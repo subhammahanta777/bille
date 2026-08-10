@@ -230,7 +230,16 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
     // Weighted towards the sheet for the same reason the editor's is: a 400px
     // column scales an A4 page to about 0.5, which is too small to read the
     // document a visitor is being asked to approve. See `document-editor.tsx`.
-    <div className="grid grid-cols-1 gap-lg lg:grid-cols-[minmax(0,1fr)_minmax(420px,560px)] lg:items-start">
+    /*
+     * Split only at `xl` (1068px in this project's scale — `--breakpoint-lg` is
+     * 833px here, not Tailwind's 1024). Below that the form and the sheet stack:
+     * a side-by-side at 900px forces the form into ~380px, and 380px is where
+     * "FLAT A 105, MILLENIUM ORCHID" starts losing its tail. Stacked, the form
+     * gets the full width and the sheet sits under it, still visible. The two
+     * columns are near-even so the sheet renders close to true A4 rather than
+     * squeezed into a sidebar.
+     */
+    <div className="grid grid-cols-1 gap-lg xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
       <div className="flex min-w-0 flex-col gap-lg">
         {store.resumable ? (
           <Card tone="parchment">
@@ -275,7 +284,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
               title="Your business"
               description="Whatever you would put at the top of a letterhead."
             />
-            <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2">
               <Input
                 label="Business name"
                 value={business.name}
@@ -332,7 +341,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
 
           <Card>
             <CardHeader title="Bill to" description="Who is paying this invoice." />
-            <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2">
               <Input
                 label="Client name"
                 value={client.companyName}
@@ -390,7 +399,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
               title="Invoice"
               description="It gets a real number from your own sequence once the account exists."
             />
-            <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2">
               <Select
                 label="Currency"
                 value={currency}
@@ -443,79 +452,80 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
 
             <div className="mt-md flex flex-col gap-md">
               {lines.map((line, index) => (
+                /*
+                 * A line is a stacked block, not a twelve-column row. The old
+                 * row put Qty in one twelfth of a narrow form column — about
+                 * 28px — so "100" rendered as "1(". Description takes the full
+                 * width; the four figures sit in an even 2-up/4-up grid where the
+                 * smallest cell is ~110px, wide enough for any quantity anyone
+                 * types. Nothing here depends on the column being wide.
+                 */
                 <div
                   key={line.key}
-                  className="grid grid-cols-1 gap-sm border-b border-hairline pb-md last:border-b-0 last:pb-0 md:grid-cols-12"
+                  className="flex flex-col gap-sm border-b border-hairline pb-md last:border-b-0 last:pb-0"
                 >
                   <Input
-                    containerClassName="md:col-span-5"
                     label={index === 0 ? "Description" : undefined}
                     aria-label="Description"
                     value={line.description}
                     error={errorFor(`lines.${index}.description`)}
                     onChange={(event) => updateLine(line.key, { description: event.target.value })}
                   />
-                  <Input
-                    containerClassName="md:col-span-1"
-                    label={index === 0 ? "Qty" : undefined}
-                    aria-label="Quantity"
-                    inputMode="decimal"
-                    value={line.quantity}
-                    error={errorFor(`lines.${index}.quantity`)}
-                    onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
-                  />
-                  <Input
-                    containerClassName="md:col-span-2"
-                    label={index === 0 ? "Unit price" : undefined}
-                    aria-label="Unit price"
-                    inputMode="decimal"
-                    value={line.unitPrice}
-                    error={errorFor(`lines.${index}.unitPrice`)}
-                    onChange={(event) => updateLine(line.key, { unitPrice: event.target.value })}
-                  />
-                  <Input
-                    containerClassName="md:col-span-1"
-                    label={index === 0 ? "Disc %" : undefined}
-                    aria-label="Discount percent"
-                    inputMode="decimal"
-                    value={line.discountPercent}
-                    error={errorFor(`lines.${index}.discountPercent`)}
-                    onChange={(event) =>
-                      updateLine(line.key, { discountPercent: event.target.value })
-                    }
-                  />
-                  <Input
-                    containerClassName="md:col-span-1"
-                    label={index === 0 ? "Tax %" : undefined}
-                    aria-label="Tax rate percent"
-                    inputMode="decimal"
-                    value={line.taxRatePercent}
-                    error={errorFor(`lines.${index}.taxRatePercent`)}
-                    onChange={(event) =>
-                      updateLine(line.key, { taxRatePercent: event.target.value })
-                    }
-                  />
 
-                  <div className="flex items-end justify-end md:col-span-2">
+                  <div className="grid grid-cols-2 gap-sm sm:grid-cols-4">
+                    <Input
+                      label={index === 0 ? "Qty" : undefined}
+                      aria-label="Quantity"
+                      inputMode="decimal"
+                      value={line.quantity}
+                      error={errorFor(`lines.${index}.quantity`)}
+                      onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
+                    />
+                    <Input
+                      label={index === 0 ? "Unit price" : undefined}
+                      aria-label="Unit price"
+                      inputMode="decimal"
+                      value={line.unitPrice}
+                      error={errorFor(`lines.${index}.unitPrice`)}
+                      onChange={(event) => updateLine(line.key, { unitPrice: event.target.value })}
+                    />
+                    <Input
+                      label={index === 0 ? "Disc %" : undefined}
+                      aria-label="Discount percent"
+                      inputMode="decimal"
+                      value={line.discountPercent}
+                      error={errorFor(`lines.${index}.discountPercent`)}
+                      onChange={(event) =>
+                        updateLine(line.key, { discountPercent: event.target.value })
+                      }
+                    />
+                    <Input
+                      label={index === 0 ? "Tax %" : undefined}
+                      aria-label="Tax rate percent"
+                      inputMode="decimal"
+                      value={line.taxRatePercent}
+                      error={errorFor(`lines.${index}.taxRatePercent`)}
+                      onChange={(event) =>
+                        updateLine(line.key, { taxRatePercent: event.target.value })
+                      }
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-sm">
+                    <Checkbox
+                      label="Also save this to my catalogue"
+                      checked={line.saveToCatalogue}
+                      onChange={(event) =>
+                        updateLine(line.key, { saveToCatalogue: event.target.checked })
+                      }
+                    />
                     {lines.length > 1 ? (
-                      <TextButton
-                        className="text-caption"
-                        onClick={() => removeLine(line.key)}
-                      >
+                      <TextButton className="text-caption" onClick={() => removeLine(line.key)}>
                         Remove
                         <span className="sr-only"> line {index + 1}</span>
                       </TextButton>
                     ) : null}
                   </div>
-
-                  <Checkbox
-                    containerClassName="md:col-span-12"
-                    label="Also save this to my catalogue"
-                    checked={line.saveToCatalogue}
-                    onChange={(event) =>
-                      updateLine(line.key, { saveToCatalogue: event.target.checked })
-                    }
-                  />
                 </div>
               ))}
             </div>

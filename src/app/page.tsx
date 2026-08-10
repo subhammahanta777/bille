@@ -69,34 +69,35 @@ export default async function LandingPage({ searchParams }: PageProps<"/">) {
           the fastest way to explain the product is to let someone use it, so
           the hero's job is to be read on the way past, not to hold the fold.
         */}
-        <section className="flex flex-col items-center px-lg py-xl text-center">
-          <h1 className="font-display text-hero-display text-ink">Bille</h1>
-          <p className="mt-sm max-w-[46ch] text-lead text-ink-muted-80">
-            Self-hosted invoicing and business management — invoices, recurring billing, clients,
-            expenses and reporting, on your own infrastructure.
-          </p>
-          <div className="mt-lg flex flex-wrap items-center justify-center gap-sm">
+        <section className="flex flex-col items-center px-lg pt-lg pb-md text-center">
+          <div className="flex w-full max-w-[1360px] items-center justify-between">
+            <span className="font-display text-body-strong text-ink">Bille</span>
             {/*
               Both secondary: the primary action on this page is the builder's
-              own "Download this invoice", and a second filled pill above it
-              would compete with the thing it is trying to send people to.
+              own "Download this invoice", and a filled pill up here would
+              compete with the thing the page is trying to send people to.
             */}
-            <ButtonLink href="/setup" variant="secondary">
-              Sign up
-            </ButtonLink>
-            <ButtonLink href="/login" variant="secondary">
-              Sign in
-            </ButtonLink>
+            <div className="flex items-center gap-sm">
+              <ButtonLink href="/login" variant="secondary" className="min-h-9 px-md text-caption">
+                Sign in
+              </ButtonLink>
+            </div>
           </div>
+
+          <h1 className="mt-lg font-display text-display-lg text-ink">Make an invoice, free.</h1>
+          <p className="mt-xs max-w-[52ch] text-lead text-ink-muted-80">
+            Fill in the details, pick a look, and download the PDF. Keep it in a free account when
+            you are ready.
+          </p>
         </section>
 
         {/*
-          The builder — the primary call to action, and deliberately above the
-          feature list: a working invoice you can type into argues for the
-          product better than six paragraphs describing one.
+          The builder — the pitch. A working invoice you can type into argues
+          for the product better than six paragraphs describing one, so it sits
+          above the feature list, not below it.
         */}
         <section className="px-lg pb-xxl">
-          <div className="mx-auto max-w-[1200px]">
+          <div className="mx-auto max-w-[1360px]">
             <InvoiceBuilder googleEnabled={googleSsoConfigured()} todayIso={todayIso()} />
           </div>
         </section>

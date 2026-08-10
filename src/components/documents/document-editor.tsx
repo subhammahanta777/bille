@@ -260,7 +260,10 @@ export function DocumentEditor({
       action={formAction}
       className={cn(
         "grid grid-cols-1 gap-lg xl:items-start",
-        previewOpen && "xl:grid-cols-[minmax(0,1fr)_minmax(420px,560px)]",
+        // Near-even so the sheet renders close to true A4 rather than squeezed
+        // into a 560px sidebar at ~0.7 scale — the same widening the landing
+        // builder got. Collapsed, the form takes the whole width.
+        previewOpen && "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
       )}
     >
       <input type="hidden" name="id" value={documentId ?? ""} />
@@ -283,7 +286,7 @@ export function DocumentEditor({
             description={`Will be numbered ${numberPreview} when issued.`}
           />
 
-          <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2">
             <div className="flex flex-col gap-xxs">
               <span className="text-caption-strong text-ink">Type</span>
               <p className="rounded-sm border border-hairline bg-canvas-parchment px-sm py-[9px] text-body text-ink">
@@ -426,63 +429,68 @@ export function DocumentEditor({
 
           <div className="mt-md flex flex-col gap-md">
             {lines.map((line, index) => (
+              /*
+                A line is a stacked block, not a twelve-column row: at `md`
+                (734px here) the old grid put Qty in one twelfth of whatever the
+                form column happened to be, which in the split editor was around
+                28px — enough to clip "100". Description spans the width; the
+                figures sit in an even grid whose smallest cell stays legible;
+                the net and the remove control share the last row.
+              */
               <div
                 key={line.key}
-                className="grid grid-cols-1 gap-sm border-b border-hairline pb-md last:border-b-0 last:pb-0 md:grid-cols-12"
+                className="flex flex-col gap-sm border-b border-hairline pb-md last:border-b-0 last:pb-0"
               >
                 <Input
-                  containerClassName="md:col-span-4"
                   label={index === 0 ? "Description" : undefined}
                   aria-label="Description"
                   value={line.description}
                   error={errors[`lines.${index}.description`]}
                   onChange={(event) => updateLine(line.key, { description: event.target.value })}
                 />
-                <Input
-                  containerClassName="md:col-span-1"
-                  label={index === 0 ? "Qty" : undefined}
-                  aria-label="Quantity"
-                  inputMode="decimal"
-                  value={line.quantity}
-                  error={errors[`lines.${index}.quantity`]}
-                  onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
-                />
-                <Input
-                  containerClassName="md:col-span-1"
-                  label={index === 0 ? "Unit" : undefined}
-                  aria-label="Unit"
-                  value={line.unit ?? ""}
-                  onChange={(event) => updateLine(line.key, { unit: event.target.value })}
-                />
-                <Input
-                  containerClassName="md:col-span-2"
-                  label={index === 0 ? "Unit price" : undefined}
-                  aria-label="Unit price"
-                  inputMode="decimal"
-                  value={line.unitPrice}
-                  error={errors[`lines.${index}.unitPrice`]}
-                  onChange={(event) => updateLine(line.key, { unitPrice: event.target.value })}
-                />
-                <Input
-                  containerClassName="md:col-span-1"
-                  label={index === 0 ? "Disc %" : undefined}
-                  aria-label="Discount percent"
-                  inputMode="decimal"
-                  value={line.discountPercent ?? "0"}
-                  error={errors[`lines.${index}.discountPercent`]}
-                  onChange={(event) => updateLine(line.key, { discountPercent: event.target.value })}
-                />
-                <Input
-                  containerClassName="md:col-span-1"
-                  label={index === 0 ? "Tax %" : undefined}
-                  aria-label="Tax rate percent"
-                  inputMode="decimal"
-                  value={line.taxRatePercent}
-                  error={errors[`lines.${index}.taxRatePercent`]}
-                  onChange={(event) => updateLine(line.key, { taxRatePercent: event.target.value })}
-                />
 
-                <div className="flex items-end justify-between gap-sm md:col-span-2 md:justify-end">
+                <div className="grid grid-cols-2 gap-sm sm:grid-cols-3 lg:grid-cols-5">
+                  <Input
+                    label={index === 0 ? "Qty" : undefined}
+                    aria-label="Quantity"
+                    inputMode="decimal"
+                    value={line.quantity}
+                    error={errors[`lines.${index}.quantity`]}
+                    onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
+                  />
+                  <Input
+                    label={index === 0 ? "Unit" : undefined}
+                    aria-label="Unit"
+                    value={line.unit ?? ""}
+                    onChange={(event) => updateLine(line.key, { unit: event.target.value })}
+                  />
+                  <Input
+                    label={index === 0 ? "Unit price" : undefined}
+                    aria-label="Unit price"
+                    inputMode="decimal"
+                    value={line.unitPrice}
+                    error={errors[`lines.${index}.unitPrice`]}
+                    onChange={(event) => updateLine(line.key, { unitPrice: event.target.value })}
+                  />
+                  <Input
+                    label={index === 0 ? "Disc %" : undefined}
+                    aria-label="Discount percent"
+                    inputMode="decimal"
+                    value={line.discountPercent ?? "0"}
+                    error={errors[`lines.${index}.discountPercent`]}
+                    onChange={(event) => updateLine(line.key, { discountPercent: event.target.value })}
+                  />
+                  <Input
+                    label={index === 0 ? "Tax %" : undefined}
+                    aria-label="Tax rate percent"
+                    inputMode="decimal"
+                    value={line.taxRatePercent}
+                    error={errors[`lines.${index}.taxRatePercent`]}
+                    onChange={(event) => updateLine(line.key, { taxRatePercent: event.target.value })}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-sm">
                   <span className="tabular-nums text-body text-ink">
                     {totals?.lines[index] ? (
                       <MoneyText value={totals.lines[index]!.net} />
@@ -493,6 +501,7 @@ export function DocumentEditor({
                   {lines.length > 1 ? (
                     <TextButton className="text-caption" onClick={() => removeLine(line.key)}>
                       Remove
+                      <span className="sr-only"> line {index + 1}</span>
                     </TextButton>
                   ) : null}
                 </div>
