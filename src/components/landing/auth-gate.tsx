@@ -38,9 +38,24 @@ export interface AuthGateProps {
    * than send someone through signup for an invoice that will not claim.
    */
   onBeforeOpen?: () => boolean | void;
+  /**
+   * What the visitor has already typed into the builder's own "Your business"
+   * block. Asking someone to type their name and email a second time, on the
+   * screen that is already the toll for the thing they came for, is friction
+   * that costs signups and buys nothing — the fields are pre-filled from it and
+   * stay editable, because the address that receives the account is not
+   * necessarily the address printed on the invoice.
+   */
+  suggestedName?: string;
+  suggestedEmail?: string;
 }
 
-export function AuthGate({ googleEnabled, onBeforeOpen }: AuthGateProps) {
+export function AuthGate({
+  googleEnabled,
+  onBeforeOpen,
+  suggestedName = "",
+  suggestedEmail = "",
+}: AuthGateProps) {
   const dialogRef = React.useRef<HTMLDialogElement>(null);
   const [panel, setPanel] = React.useState<"signup" | "signin">("signup");
 
@@ -131,7 +146,11 @@ export function AuthGate({ googleEnabled, onBeforeOpen }: AuthGateProps) {
           ) : null}
 
           <div className="mt-md">
-            {panel === "signup" ? <SignUpPanel /> : <LoginForm redirectTo={CLAIM_PATH} />}
+            {panel === "signup" ? (
+              <SignUpPanel suggestedName={suggestedName} suggestedEmail={suggestedEmail} />
+            ) : (
+              <LoginForm redirectTo={CLAIM_PATH} defaultEmail={suggestedEmail} />
+            )}
           </div>
 
           <p className="mt-lg text-caption text-ink-muted-48">
@@ -154,7 +173,13 @@ export function AuthGate({ googleEnabled, onBeforeOpen }: AuthGateProps) {
  * The action and the form shell are the same ones the wizard uses; only
  * `nextHref` differs, and `OwnerForm` hard-codes that.
  */
-function SignUpPanel() {
+function SignUpPanel({
+  suggestedName,
+  suggestedEmail,
+}: {
+  suggestedName: string;
+  suggestedEmail: string;
+}) {
   return (
     <StepForm
       action={createOwnerAction}
@@ -171,7 +196,7 @@ function SignUpPanel() {
             required
             autoFocus
             error={state.fieldErrors?.name}
-            defaultValue={state.values?.name ?? ""}
+            defaultValue={state.values?.name ?? suggestedName}
           />
           <Input
             name="email"
@@ -181,7 +206,7 @@ function SignUpPanel() {
             inputMode="email"
             required
             error={state.fieldErrors?.email}
-            defaultValue={state.values?.email ?? ""}
+            defaultValue={state.values?.email ?? suggestedEmail}
           />
           <Input
             name="password"

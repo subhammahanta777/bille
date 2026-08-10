@@ -20,8 +20,15 @@ import { emptyLoginState, type LoginFormState } from "@/lib/auth/login-schema";
 export function LoginForm({
   redirectTo,
   notice,
+  defaultEmail,
 }: {
   redirectTo?: string;
+  /**
+   * Pre-fills the address when the caller already knows it — the landing
+   * page's gate passes the one typed into the invoice. `state.email` still
+   * wins, so a failed attempt shows back what was actually submitted.
+   */
+  defaultEmail?: string;
   /**
    * A failure that happened *before* this form ran — today, a Google sign-in
    * that did not complete. It borrows the form-level treatment rather than
@@ -59,7 +66,7 @@ export function LoginForm({
         inputMode="email"
         autoFocus
         required
-        defaultValue={state.email ?? ""}
+        defaultValue={state.email ?? defaultEmail ?? ""}
         error={state.fieldErrors?.email}
       />
 

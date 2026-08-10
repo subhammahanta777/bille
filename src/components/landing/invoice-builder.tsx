@@ -2,7 +2,17 @@
 
 import * as React from "react";
 
-import { Button, Card, CardHeader, Checkbox, Input, TextButton, Textarea } from "@/components/ui";
+import {
+  Button,
+  Card,
+  CardHeader,
+  Checkbox,
+  Input,
+  Select,
+  TextButton,
+  Textarea,
+} from "@/components/ui";
+import { CURRENCY_OPTIONS } from "@/lib/clients/schema";
 import { addDaysIso } from "@/lib/documents/types";
 import {
   GUEST_MAX_LINES,
@@ -381,12 +391,12 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
               description="It gets a real number from your own sequence once the account exists."
             />
             <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-3">
-              <Input
+              <Select
                 label="Currency"
                 value={currency}
                 error={errorFor("currency")}
-                maxLength={3}
-                onChange={(event) => setCurrency(event.target.value.toUpperCase())}
+                onChange={(event) => setCurrency(event.target.value)}
+                options={CURRENCY_OPTIONS}
               />
               <Input
                 type="date"
@@ -570,6 +580,11 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
 
           <AuthGate
             googleEnabled={googleEnabled}
+            // From the *seller's* block, never the client's. `client.contactPerson`
+            // is the person being billed; using it here would put the customer's
+            // name on the account the visitor is creating for themselves.
+            suggestedName={business.name}
+            suggestedEmail={business.email}
             onBeforeOpen={() => {
               setShowErrors(true);
               if (Object.keys(errors).length > 0) return false;

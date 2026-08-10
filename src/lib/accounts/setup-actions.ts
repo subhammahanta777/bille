@@ -15,8 +15,15 @@ import { db } from "@/db/client";
 import { hashPassword } from "@/db/password";
 import { env } from "@/env";
 import { record as recordAudit } from "@/lib/audit/log";
-import { consumeSignupAttempt, requesterIp } from "@/lib/auth/rate-limit";
+import { authenticate } from "@/lib/auth/credentials";
+import {
+  clearLoginAttempts,
+  consumeLoginAttempt,
+  consumeSignupAttempt,
+  requesterIp,
+} from "@/lib/auth/rate-limit";
 import { createSession } from "@/lib/auth/session";
+import { recordLogin } from "@/lib/auth/store";
 import { queueEmail } from "@/lib/email/queue";
 
 import { createOwnerRecord } from "./create-owner";
@@ -32,6 +39,67 @@ import { VERIFY_TTL_MS } from "./tokens";
 function text(formData: FormData, name: string): string {
   const value = formData.get(name);
   return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * The address is already registered, and the visitor submitted a password.
+ *
+ * Downloading the invoice is what they came for; the account is a toll we put
+ * in front of it deliberately. Turning a returning customer around at that toll
+ * — on a form where they have just typed their own password — is friction that
+ * buys nothing and loses the very signup it was meant to collect. If the
+ * credentials are theirs, sign them in and let the flow continue exactly as a
+ * new account would: the caller navigates to the same place either way.
+ *
+ * **The login throttle is consumed here, not the signup one.** Without that,
+ * this branch is a password oracle sitting behind a weaker limit than
+ * `/login`'s — same verification, same reward, but counted per-IP for signups
+ * rather than per-IP-and-address for sign-ins. It keys identically to
+ * `loginAction` so attempts against one address are counted once, wherever in
+ * the application they were made.
+ *
+ * The message does say the address is taken. That is an enumeration signal, and
+ * an unavoidable one: any signup form reveals whether an address is available
+ * by whether it succeeds. Given it cannot be hidden, it is more useful said out
+ * loud — the alternative is a returning user staring at "those details do not
+ * match" on a *signup* form with no idea why.
+ */
+async function signInExistingOwner(
+  email: string,
+  password: string,
+  name: string,
+): Promise<AccountFormState> {
+  const throttleKey = `${await requesterIp()}:${email}`;
+  const limit = consumeLoginAttempt(throttleKey);
+  if (!limit.allowed) {
+    const minutes = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
+    return {
+      status: "error",
+      message: `Too many attempts for that address. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+      values: { name, email },
+    };
+  }
+
+  const result = await authenticate(email, password);
+
+  if (!result.ok) {
+    return {
+      status: "error",
+      message:
+        result.reason === "inactive"
+          ? "That account has been deactivated. Ask an owner to restore it."
+          : "That email already has an account, and that password does not match it.",
+      fieldErrors:
+        result.reason === "inactive" ? undefined : { password: "Check it, or reset it." },
+      values: { name, email },
+    };
+  }
+
+  clearLoginAttempts(throttleKey);
+  await createSession(result.user.id);
+  await recordLogin(result.user.id);
+
+  return { status: "success", message: "Signed in to your existing account." };
 }
 
 function fieldErrorsFrom(error: z.ZodError): Record<string, string> {
@@ -106,12 +174,7 @@ export async function createOwnerAction(
     );
   } catch (error) {
     if (isUniqueViolation(error)) {
-      return {
-        status: "error",
-        message: "That email is already registered. Sign in instead.",
-        fieldErrors: { email: "Already registered." },
-        values: { name: input.name, email: input.email },
-      };
+      return signInExistingOwner(input.email, input.password, input.name);
     }
     throw error;
   }

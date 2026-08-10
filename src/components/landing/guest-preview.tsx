@@ -113,7 +113,18 @@ export function GuestPreview({ draft, title }: GuestPreviewProps) {
     ? "The preview is busy right now — nothing you have typed is lost, and the sheet will catch up in a moment."
     : stale
       ? "Updating…"
-      : "Matches the PDF you will download.";
+      /*
+       * Not "matches the PDF you will download" — the authenticated editor can
+       * say that and this cannot. That sheet goes through
+       * `buildEditorRenderModel`, which reads the account's real settings and
+       * branding. This one goes through `buildGuestRenderModel`, which has no
+       * account to read: the downloaded file is rendered later from the rows
+       * the claim writes, so it also carries the payment instructions, bank
+       * details, tax note and signature that come from `settings` — nothing a
+       * brand-new account has, but a returning one does. Close enough to
+       * promise the design; not close enough to promise the bytes.
+       */
+      : "This is how your invoice will look.";
 
   return (
     <div className="flex min-w-0 flex-col gap-xs lg:sticky lg:top-lg">
