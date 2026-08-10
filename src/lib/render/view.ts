@@ -232,7 +232,18 @@ export async function buildDocumentRenderModel(
       .where(eq(documentLineItems.documentId, documentId))
       .orderBy(asc(documentLineItems.sortOrder), asc(documentLineItems.createdAt)),
     document.clientId
-      ? db.select().from(clients).where(eq(clients.id, document.clientId)).limit(1).then((rows) => rows[0] ?? null)
+      ? // Scoped to the document's own business, never the client id alone. A
+        // document can carry a `clientId` that was never validated against its
+        // tenant at write time (see `saveDocumentAction`), so resolving it by
+        // id would print another business's client — name, address, tax number
+        // — onto this one's invoice. The document's `businessId` is the tenant
+        // that owns it, so a foreign client id simply resolves to nothing.
+        db
+          .select()
+          .from(clients)
+          .where(and(eq(clients.id, document.clientId), eq(clients.businessId, document.businessId)))
+          .limit(1)
+          .then((rows) => rows[0] ?? null)
       : Promise.resolve(null),
     db.select().from(settings).where(eq(settings.businessId, document.businessId)).limit(1).then((rows) => rows[0] ?? null),
     resolveBranding({ documentId }),

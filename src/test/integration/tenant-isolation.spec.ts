@@ -28,8 +28,12 @@ import {
   listDocuments,
 } from "@/lib/documents/queries";
 import { buildDocumentRenderModel, buildEditorRenderModel } from "@/lib/render/view";
-import { issueDocumentAction, recordPaymentAction } from "@/lib/documents/actions";
-import { emptyPaymentFormState } from "@/lib/documents/schema";
+import {
+  issueDocumentAction,
+  recordPaymentAction,
+  saveDocumentAction,
+} from "@/lib/documents/actions";
+import { emptyDocumentFormState, emptyPaymentFormState } from "@/lib/documents/schema";
 import { parseExpenseFilters } from "@/lib/expenses/filters";
 import { getExpenseById, listExpenses } from "@/lib/expenses/queries";
 import { getProductById, listProducts } from "@/lib/products/queries";
@@ -212,6 +216,42 @@ describe("cross-tenant isolation", () => {
 
     // The number the preview prints is never taken from the request either.
     expect(await documentNumberForBusiness(a.document.id, b.business.id)).toBeNull();
+
+    // Cross-tenant client disclosure through a stored document. `clientId`
+    // arrives in the browser payload, so `saveDocumentAction` must refuse one
+    // that belongs to another business rather than store it — otherwise the
+    // render path would print A's client's name, address and tax number onto
+    // B's document.
+    const foreignClientForm = new FormData();
+    foreignClientForm.set("id", "");
+    foreignClientForm.set("intent", "draft");
+    foreignClientForm.set(
+      "payload",
+      JSON.stringify({
+        documentType: "invoice",
+        clientId: a.client.id,
+        issueDate: todayIso(),
+        currency: "GBP",
+        lines: [{ description: "x", quantity: "1", unitPrice: "1", taxRatePercent: "0" }],
+      }),
+    );
+    const foreignClientResult = await saveDocumentAction(emptyDocumentFormState, foreignClientForm);
+    expect(foreignClientResult.status).toBe("error");
+
+    // Defence in depth at the render layer: even a document that already holds
+    // a foreign client id (legacy data, or a write that predates the guard)
+    // renders no client rather than the other tenant's details, because the
+    // render path scopes the client lookup to the document's own business.
+    const poisoned = await createDocument({
+      businessId: b.business.id,
+      clientId: a.client.id,
+      number: "INV-POISON",
+      issueDate: todayIso(),
+      totalMinor: 5_000,
+    });
+    const poisonedModel = await buildDocumentRenderModel(poisoned.id, { businessId: b.business.id });
+    expect(poisonedModel).not.toBeNull();
+    expect(poisonedModel?.view.client).toBeNull();
 
     // recordPaymentAction against A's document, while signed in as B.
     const paymentForm = new FormData();

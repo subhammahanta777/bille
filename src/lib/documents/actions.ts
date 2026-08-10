@@ -26,6 +26,7 @@ import { db } from "@/db/client";
 import {
   attachments,
   brandAssets,
+  clients,
   documentLineItems,
   documents,
   payments,
@@ -177,6 +178,25 @@ export async function saveDocumentAction(
     return failure("Choose a client before issuing this document.", {
       clientId: "Choose a client.",
     });
+  }
+
+  // The client id arrives in the browser payload, so it must be proven to
+  // belong to this business before it is stored — otherwise a caller can point
+  // a document at another tenant's client and have that client's name, address
+  // and tax number rendered onto the document (the render path resolves the
+  // client off the stored id). A foreign or unknown id is refused here, at the
+  // one write everything funnels through, rather than silently persisted.
+  if (input.clientId) {
+    const [owned] = await db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(and(eq(clients.id, input.clientId), eq(clients.businessId, user.businessId)))
+      .limit(1);
+    if (!owned) {
+      return failure("Choose a client from your own list.", {
+        clientId: "That client could not be found.",
+      });
+    }
   }
 
   // Free-tier cap: only invoices, only when issuing, only enforced once there
