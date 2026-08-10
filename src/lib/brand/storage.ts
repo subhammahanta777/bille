@@ -54,9 +54,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-/** Absolute path of the upload root. Created lazily on first write. */
+/**
+ * Absolute path of the upload root. Created lazily on first write.
+ *
+ * `turbopackIgnore`: a non-literal `path.resolve` argument is a hard
+ * production-build error under Turbopack ("could not statically analyze"),
+ * not just a warning — but this is a runtime filesystem location (an env var,
+ * or cwd + a literal), never bundled data, so there is nothing to trace.
+ */
 export const UPLOAD_ROOT = path.resolve(
-  process.env.BILLE_UPLOAD_DIR?.trim() || path.join(process.cwd(), "uploads"),
+  /* turbopackIgnore: true */ process.env.BILLE_UPLOAD_DIR?.trim() || path.join(process.cwd(), "uploads"),
 );
 
 /** Sub-directory, and therefore the prefix of every brand `storage_path`. */

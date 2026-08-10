@@ -34,7 +34,12 @@ const SELF_IGNORE = "*\n";
 
 function resolveDir(override: string | undefined, fallback: string): string {
   const value = (override ?? "").trim();
-  return value !== "" ? path.resolve(value) : path.resolve(process.cwd(), fallback);
+  // turbopackIgnore: a runtime filesystem location (env var, or cwd + a
+  // literal), never bundled data — see src/lib/email/paths.ts for the full
+  // explanation of why this annotation is required.
+  return value !== ""
+    ? path.resolve(/* turbopackIgnore: true */ value)
+    : path.resolve(/* turbopackIgnore: true */ process.cwd(), fallback);
 }
 
 /** Shared with the email module by convention (same `.secrets/` directory), not by import. */

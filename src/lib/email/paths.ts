@@ -31,8 +31,15 @@ const SELF_IGNORE = "*\n";
 
 function resolveDir(override: string | undefined, fallback: string): string {
   const value = (override ?? "").trim();
-  if (value !== "") return path.resolve(value);
-  return path.resolve(process.cwd(), fallback);
+  // Both calls resolve a runtime-only filesystem path (an env var, or cwd +
+  // a literal) — nothing here is ever bundled data, so there is nothing for
+  // Turbopack to trace. Without the ignore comment, a production build fails
+  // outright: "path.resolve" with a non-literal argument that Turbopack
+  // cannot statically analyze is a hard error, not a warning, wherever this
+  // module is reachable from an entry point it traces — which now includes
+  // `instrumentation.ts` since that file was moved to its correct location.
+  if (value !== "") return path.resolve(/* turbopackIgnore: true */ value);
+  return path.resolve(/* turbopackIgnore: true */ process.cwd(), fallback);
 }
 
 export function mailboxDir(): string {

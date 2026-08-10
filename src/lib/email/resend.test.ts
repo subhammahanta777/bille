@@ -10,7 +10,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("deliverViaResend", () => {
   it("returns the id on success and posts base64 attachments", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "re_1" }), { status: 200 }));
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => new Response(JSON.stringify({ id: "re_1" }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await deliverViaResend("key", {
@@ -19,7 +19,7 @@ describe("deliverViaResend", () => {
     });
 
     expect(result).toEqual({ ok: true, id: "re_1" });
-    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
     expect(body.attachments[0].content).toBe(Buffer.from("hi").toString("base64"));
   });
 
