@@ -77,7 +77,7 @@ export function SmtpForm({ canEdit, lockedByEnv, values, hasStoredPassword }: Sm
     <Card>
       <CardHeader
         title="SMTP server"
-        description="The mail server used to send verification, invitation, receipt and reminder email."
+        description="Optional business SMTP for client documents and reminders. Bille account emails use the platform service."
       />
 
       {lockedByEnv ? (
@@ -251,7 +251,7 @@ export function TestEmailForm({ canEdit, templates, defaultTo }: TestEmailFormPr
     <Card>
       <CardHeader
         title="Send a test email"
-        description="Renders one template with sample data and delivers it for real — over SMTP if configured, or into the development mailbox otherwise."
+          description="Renders one template with sample data and delivers it through the active production transport."
       />
       <form action={action} className="mt-md flex flex-col gap-md">
         <Banner state={state} />

@@ -6,6 +6,7 @@ import { readStoredSmtpConfig } from "@/lib/email/credential-store";
 import { getSettings } from "@/lib/settings/queries";
 import { resolveConfig } from "@/lib/email/send";
 import { TEMPLATE_CHOICES } from "@/lib/email/templates";
+import { env } from "@/env";
 
 import { SenderIdentityForm, SmtpForm, TestEmailForm } from "./email-forms";
 
@@ -38,6 +39,7 @@ export default async function EmailSettingsPage() {
 
   const lockedByEnv = config.sources.smtp === "environment";
   const isDev = process.env.NODE_ENV !== "production";
+  const hasPlatformDelivery = !isDev && Boolean(env.RESEND_API_KEY);
 
   return (
     <>
@@ -51,13 +53,18 @@ export default async function EmailSettingsPage() {
       </div>
 
       <div className="flex flex-col gap-lg">
-        <Card tone={config.problems.length > 0 && !isDev ? "parchment" : "canvas"}>
+        <Card tone={config.problems.length > 0 && !isDev && !hasPlatformDelivery ? "parchment" : "canvas"}>
           <CardHeader title="Status" />
           <div className="mt-md flex flex-col gap-xs">
             {isDev ? (
               <p className="text-body text-ink">
                 Development mode — every message is written to the <code>.mail/</code> directory
                 instead of being sent, whether or not SMTP below is configured.
+              </p>
+            ) : hasPlatformDelivery ? (
+              <p className="text-body text-ink">
+                Bille HTTPS delivery is active. Client documents and reminders can be transmitted
+                even when this business has no separate SMTP server.
               </p>
             ) : config.problems.length === 0 ? (
               <p className="text-body text-ink">

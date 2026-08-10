@@ -15,6 +15,7 @@ import {
   setEstimateOutcomeAction,
 } from "@/lib/documents/actions";
 import type { DocumentStatus, DocumentType } from "@/lib/documents/types";
+import { createPublicLinkAction } from "@/lib/public-links/actions";
 
 /**
  * The status controls on a document (§4.2 — "save, edit, duplicate, send,
@@ -53,6 +54,7 @@ export function DocumentActions({
   const [pending, startTransition] = useTransition();
   const [confirmingDelete, setConfirmingDelete] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [publicUrl, setPublicUrl] = React.useState<string | null>(null);
 
   const run = (task: () => Promise<void>) => {
     setError(null);
@@ -104,6 +106,24 @@ export function DocumentActions({
         >
           Download PDF
         </ButtonLink>
+
+        {!isDraft && !settled && can.send ? (
+          <Button
+            size="compact"
+            variant="secondary"
+            disabled={pending}
+            onClick={() => {
+              setError(null);
+              startTransition(async () => {
+                const result = await createPublicLinkAction(documentId, 30);
+                if (result.ok) setPublicUrl(result.url);
+                else setError(result.message);
+              });
+            }}
+          >
+            Create public link
+          </Button>
+        ) : null}
 
         {!isDraft && !settled && !isEstimate && can.payments && outstandingMinorUnits > 0 ? (
           <Button
@@ -183,6 +203,14 @@ export function DocumentActions({
         <p role="alert" className="max-w-[52ch] text-right text-caption-strong text-ink">
           <span aria-hidden="true">! </span>
           {error}
+        </p>
+      ) : null}
+      {publicUrl ? (
+        <p role="status" className="max-w-[64ch] break-all text-right text-caption text-ink-muted-80">
+          Public link (expires in 30 days):{" "}
+          <a className="text-link underline" href={publicUrl} target="_blank" rel="noreferrer">
+            {publicUrl}
+          </a>
         </p>
       ) : null}
     </div>
