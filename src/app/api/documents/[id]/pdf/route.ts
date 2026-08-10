@@ -21,7 +21,7 @@
 import { can, getCurrentUser } from "@/lib/auth";
 import { documentFilename } from "@/lib/render/format";
 import { DOCUMENT_TYPE_META } from "@/lib/documents/types";
-import { renderDocumentPdf } from "@/lib/render/render";
+import { RenderBusyError, renderDocumentPdf } from "@/lib/render/render";
 import { buildDocumentRenderModel } from "@/lib/render/view";
 
 export const runtime = "nodejs";
@@ -64,6 +64,15 @@ export async function GET(
   try {
     pdf = await renderDocumentPdf(model);
   } catch (error) {
+    // A full renderer is "come back in a second", not "this document is
+    // broken". 503 + retry-after says so to a browser, a monitor and whoever
+    // is reading the logs; 502 would send all three looking for a bug.
+    if (error instanceof RenderBusyError) {
+      return new Response(error.message, {
+        status: 503,
+        headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "5" },
+      });
+    }
     console.error("PDF render failed", { documentId: id, error });
     return new Response("The PDF could not be generated.", {
       status: 502,

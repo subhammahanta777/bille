@@ -17,21 +17,35 @@ import { emptyLoginState, type LoginFormState } from "@/lib/auth/login-schema";
  * ones: an ink-weight escalation with a leading "!", never colour. The system
  * has no semantic red and adding one would break the single-accent rule.
  */
-export function LoginForm({ redirectTo }: { redirectTo?: string }) {
+export function LoginForm({
+  redirectTo,
+  notice,
+}: {
+  redirectTo?: string;
+  /**
+   * A failure that happened *before* this form ran — today, a Google sign-in
+   * that did not complete. It borrows the form-level treatment rather than
+   * growing a second one, and `state.message` always wins over it, so a real
+   * submit failure is never hidden behind a stale notice from the URL.
+   */
+  notice?: string;
+}) {
   const [state, formAction, pending] = useActionState<LoginFormState, FormData>(
     loginAction,
     emptyLoginState,
   );
 
+  const message = state.message ?? notice;
+
   return (
     <form action={formAction} className="flex flex-col gap-md" noValidate>
-      {state.message ? (
+      {message ? (
         <p
           role="alert"
           className="rounded-sm border border-ink bg-canvas-parchment px-sm py-xs text-caption-strong text-ink"
         >
           <span aria-hidden="true">! </span>
-          {state.message}
+          {message}
         </p>
       ) : null}
 

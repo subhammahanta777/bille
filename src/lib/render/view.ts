@@ -422,6 +422,35 @@ export async function buildEditorRenderModel(
   };
 }
 
+/**
+ * An inlined raster image, and nothing else.
+ *
+ * `renderDocumentPdf` prints with `waitUntil: "load"` and argues it needs no
+ * network budget because "the logo is an inlined `data:` URI". Nothing used to
+ * make that true — `brandAssetDataUri` builds the URI from a row, and a row
+ * that ever came to hold an `http(s)` location (a migration to remote storage,
+ * a restored backup, a future CDN field) would have Chromium fetch it during a
+ * print with no timeout and no egress rules: a server-side request primitive
+ * whose target is a database column. This is the check that makes the comment
+ * a fact.
+ *
+ * SVG stays on the list. It is one of the three formats `ACCEPTED_MIME_TYPES`
+ * has always taken, businesses have uploaded logos in it, and dropping it here
+ * would silently erase those logos from every invoice, email and PDF the
+ * account has — a visible data regression smuggled in as hardening. Its own
+ * risk is handled where it belongs: `src/lib/brand/svg.ts` rewrites every
+ * upload, stripping script elements, event handlers, `javascript:` targets and
+ * external `<use href>` references before a byte is stored. That is a
+ * different threat (active content) from the one this guard exists for
+ * (turning a print into an outbound fetch), and an inlined `data:` SVG makes
+ * no network request either way.
+ *
+ * Anything that is not one of the three, and anything that is not `data:` at
+ * all, is refused.
+ */
+const INLINE_IMAGE_DATA_URI =
+  /^data:image\/(?:png|jpeg|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
+
 async function buildLogo(
   branding: Awaited<ReturnType<typeof resolveBranding>>,
   themeLogo: { placement: RenderLogo["placement"]; widthPt: number },
@@ -429,7 +458,9 @@ async function buildLogo(
   if (!branding.showLogo || !branding.asset) return null;
 
   const src = await brandAssetDataUri(branding.asset);
-  if (!src) return null;
+  // Same fallback as a missing file: a logo that cannot be inlined safely
+  // degrades to a document without one, never to a failed render.
+  if (!src || !INLINE_IMAGE_DATA_URI.test(src)) return null;
 
   return {
     src,

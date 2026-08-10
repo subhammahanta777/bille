@@ -58,6 +58,27 @@ services:
       # Cloudflare (or another proxy) in front of Render.
       - key: TRUSTED_PROXY_HOPS
         value: "1"
+      # Google sign-in. Both optional, and only useful together: with either
+      # unset the feature is absent entirely — the "Continue with Google"
+      # button is not rendered and /api/auth/google/* answer 404 — rather than
+      # a button that fails after the redirect. See `googleSsoConfigured()` in
+      # src/env.ts.
+      #
+      # Create the pair at Google Cloud Console → APIs & Services →
+      # Credentials → Create credentials → OAuth client ID → Web application,
+      # and register the callback under "Authorised redirect URIs" exactly,
+      # scheme included:
+      #   https://<your-domain>/api/auth/google/callback
+      #   http://localhost:3000/api/auth/google/callback   (local dev)
+      #
+      # The scopes used (openid, email, profile) are all non-sensitive, so no
+      # Google verification review is needed — but while the OAuth consent
+      # screen is in Testing mode only the listed test users can sign in.
+      # Publish it before real customers arrive.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       # Cloudflare R2 (S3-compatible) — where uploaded logos/brand assets are
       # stored. Required on Render: the free plan has no persistent disk, so
       # anything written to the container's own filesystem is lost on every

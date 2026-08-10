@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { Button, TextButton } from "@/components/ui";
+
 /**
  * The live sheet beside the editor.
  *
@@ -31,9 +33,22 @@ export interface DocumentPreviewProps {
   /** Set when an existing draft is being edited, so its own number is shown. */
   documentId?: string;
   title: string;
+  /**
+   * Whether the sheet is showing. Owned by the editor, not by this component:
+   * collapsing has to widen the *form*, and the grid that decides that lives up
+   * there. This half only renders the control and the result.
+   */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
-export function DocumentPreview({ payload, documentId, title }: DocumentPreviewProps) {
+export function DocumentPreview({
+  payload,
+  documentId,
+  title,
+  open,
+  onOpenChange,
+}: DocumentPreviewProps) {
   /*
    * The rendered sheet is stored *with the input it came from*, so "is this
    * out of date?" is a comparison rather than a second piece of state that has
@@ -74,17 +89,96 @@ export function DocumentPreview({ payload, documentId, title }: DocumentPreviewP
     };
   }, [payload, documentId]);
 
+  const html = rendered?.html ?? null;
+
   return (
     <div className="flex flex-col gap-xs xl:sticky xl:top-lg">
-      <div className="flex items-baseline justify-between gap-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-sm gap-y-xxs">
         <span className="text-caption-strong text-ink">Preview</span>
-        <span aria-live="polite" className="text-caption text-ink-muted-48">
-          {stale ? "Updating…" : "Matches the PDF"}
-        </span>
+
+        <div className="flex items-baseline gap-sm">
+          {open ? (
+            <span aria-live="polite" className="text-caption text-ink-muted-48">
+              {stale ? "Updating…" : "Matches the PDF"}
+            </span>
+          ) : null}
+
+          {/*
+            Full size, not bigger: the dialog lays the page out at its true A4
+            width, which is the whole point. Beside the form the sheet is scaled
+            to fit a column, and at column widths a 10pt table row is somewhere
+            around 5pt on screen — enough to see the shape of the document, not
+            enough to proofread it. This is the control for reading it.
+          */}
+          {open && html ? <ExpandButton html={html} title={title} /> : null}
+
+          <TextButton className="text-caption" onClick={() => onOpenChange(!open)}>
+            {open ? "Hide" : "Show preview"}
+          </TextButton>
+        </div>
       </div>
 
-      <Sheet html={rendered?.html ?? null} title={title} />
+      {open ? <Sheet html={html} title={title} /> : null}
     </div>
+  );
+}
+
+/**
+ * The sheet at full size, in a modal.
+ *
+ * The iframe inside is mounted only while the dialog is open. A closed
+ * `<dialog>` is `display: none`, and an iframe there still parses and lays out
+ * its whole document — on every edit that never opens this, that is an entire
+ * A4 page rendered for nobody.
+ */
+function ExpandButton({ html, title }: { html: string; title: string }) {
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <>
+      <TextButton
+        className="text-caption"
+        onClick={() => {
+          setOpen(true);
+          dialogRef.current?.showModal();
+        }}
+      >
+        Expand
+      </TextButton>
+
+      {/*
+        A native `<dialog>` opened with `showModal()`: focus trap, initial
+        focus, Escape-to-close and the inert backdrop are all the platform's,
+        and none of them are worth re-implementing.
+      */}
+      <dialog
+        ref={dialogRef}
+        aria-label={title}
+        onClose={() => setOpen(false)}
+        className="m-0 h-[100dvh] max-h-[100dvh] w-full max-w-full border-0 bg-canvas p-0 backdrop:bg-ink/40"
+      >
+        <div className="flex h-full flex-col">
+          <div className="flex items-center justify-between gap-sm border-b border-hairline px-md py-sm">
+            <span className="text-caption-strong text-ink">{title}</span>
+            <Button variant="secondary" size="compact" onClick={() => dialogRef.current?.close()}>
+              Close
+            </Button>
+          </div>
+
+          {/*
+            The A4 page at its own width, centred, with the overflow scrolling
+            rather than the sheet shrinking — a multi-page document scrolls
+            here exactly as the PDF pages.
+          */}
+          <div className="min-h-0 flex-1 overflow-auto bg-canvas-parchment p-md">
+            <div className="mx-auto w-full max-w-[794px]">
+              {open ? <Sheet html={html} title={title} /> : null}
+            </div>
+          </div>
+        </div>
+      </dialog>
+    </>
   );
 }
 

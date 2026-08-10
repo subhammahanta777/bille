@@ -10,7 +10,7 @@
 import { DOCUMENT_TYPE_META } from "@/lib/documents/types";
 import { resolvePublicDocument } from "@/lib/public-links/access";
 import { documentFilename } from "@/lib/render/format";
-import { renderDocumentPdf } from "@/lib/render/render";
+import { RenderBusyError, renderDocumentPdf } from "@/lib/render/render";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +41,15 @@ export async function GET(
   try {
     pdf = await renderDocumentPdf(access.model);
   } catch (error) {
+    // A full renderer is "come back in a second", not "this document is
+    // broken". 503 + retry-after says so to a browser, a monitor and whoever
+    // is reading the logs; 502 would send all three looking for a bug.
+    if (error instanceof RenderBusyError) {
+      return new Response(error.message, {
+        status: 503,
+        headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "5" },
+      });
+    }
     console.error("Public PDF render failed", { documentId: access.documentId, error });
     return new Response("The PDF could not be generated.", {
       status: 502,

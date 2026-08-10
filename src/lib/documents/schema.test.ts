@@ -107,6 +107,22 @@ describe("documentInputSchema", () => {
     const parsed = documentInputSchema.safeParse({ ...validDocument, brandAssetId: "not-a-uuid" });
     expect(parsed.success).toBe(false);
   });
+
+  // Every field inside a line is capped; without a cap on the array itself a
+  // caller posting the payload directly makes every totals pass and every
+  // render cost whatever they choose. Both schemas, because the draft one is
+  // reachable with the same payload and one intent field changed.
+  it("caps how many lines a document may carry", () => {
+    const line = validDocument.lines[0];
+    const atCap = Array.from({ length: 200 }, () => ({ ...line }));
+    const overCap = [...atCap, { ...line }];
+
+    expect(documentInputSchema.safeParse({ ...validDocument, lines: atCap }).success).toBe(true);
+    expect(documentInputSchema.safeParse({ ...validDocument, lines: overCap }).success).toBe(false);
+    expect(documentDraftInputSchema.safeParse({ ...validDocument, lines: overCap }).success).toBe(
+      false,
+    );
+  });
 });
 
 describe("documentDraftInputSchema", () => {

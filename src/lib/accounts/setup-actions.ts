@@ -13,13 +13,13 @@ import { z } from "zod";
 
 import { db } from "@/db/client";
 import { hashPassword } from "@/db/password";
-import { businesses, themes, users } from "@/db/schema";
 import { env } from "@/env";
 import { record as recordAudit } from "@/lib/audit/log";
 import { consumeSignupAttempt, requesterIp } from "@/lib/auth/rate-limit";
 import { createSession } from "@/lib/auth/session";
 import { queueEmail } from "@/lib/email/queue";
 
+import { createOwnerRecord } from "./create-owner";
 import { createOwnerSchema, type AccountFormState } from "./schema";
 import {
   createAccountToken,
@@ -28,15 +28,6 @@ import {
   revokeAccountToken,
 } from "./store";
 import { VERIFY_TTL_MS } from "./tokens";
-
-/**
- * Every new business starts with this placeholder name. Step 2 of the wizard
- * (`/setup/business`, via `saveBusinessDetailsAction`) immediately overwrites
- * it — the owner-creation form only asks for the owner's own name/email/
- * password, not the business name, so `businesses.name` (not-null) needs
- * *something* to start with.
- */
-const DEFAULT_BUSINESS_NAME = "My Business";
 
 function text(formData: FormData, name: string): string {
   const value = formData.get(name);
@@ -105,49 +96,14 @@ export async function createOwnerAction(
 
   let created: { id: string; name: string; email: string; businessId: string };
   try {
-    created = await db.transaction(async (tx) => {
-      const [business] = await tx
-        .insert(businesses)
-        .values({ name: DEFAULT_BUSINESS_NAME })
-        .returning({ id: businesses.id });
-      if (!business) throw new Error("The business could not be created.");
-
-      // A brand-new business starts with no themes, which left the branding
-      // picker empty and gave documents nothing to select. Provision the house
-      // default here so every business has one from the moment it exists — the
-      // column defaults supply the actual Action-Blue style, so only the
-      // identity fields need stating. Inside the same transaction as the
-      // business, so a business never exists without its default theme.
-      await tx.insert(themes).values({
-        businessId: business.id,
-        name: "Bille Default",
-        description:
-          "The house style: Action Blue as the only accent, ink-black text on white, hairline rules, no shadows.",
-        scope: "account",
-        isDefault: true,
-        isSystem: true,
-      });
-
-      const [row] = await tx
-        .insert(users)
-        .values({
-          businessId: business.id,
-          name: input.name,
-          email: input.email,
-          role: "owner",
-          hashedPassword,
-          isActive: true,
-        })
-        .returning({
-          id: users.id,
-          name: users.name,
-          email: users.email,
-          businessId: users.businessId,
-        });
-      if (!row) throw new Error("The owner account could not be created.");
-
-      return row;
-    });
+    created = await db.transaction((tx) =>
+      // `emailVerified: false` because nothing here has proved the address
+      // yet — the confirmation mail sent further down is that proof.
+      createOwnerRecord(
+        { name: input.name, email: input.email, hashedPassword, emailVerified: false },
+        tx,
+      ),
+    );
   } catch (error) {
     if (isUniqueViolation(error)) {
       return {

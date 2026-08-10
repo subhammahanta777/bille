@@ -13,10 +13,11 @@
  *   • an authenticated request for `/login` or `/` goes to `/dashboard`.
  *
  * A signed-out request for `/` is *not* redirected — `src/app/page.tsx` is a
- * real public landing page now (product pitch + sign up/sign in), so `/`
- * behaves exactly like `/login`: reachable while signed out, bounced away
+ * real public landing page now (product pitch + the guest invoice builder), so
+ * `/` behaves exactly like `/login`: reachable while signed out, bounced away
  * once a session is confirmed. It is listed in `PUBLIC_PATHS` for that
- * reason, not treated as a separate case.
+ * reason, not treated as a separate case. `/?demo=1` is the single exemption —
+ * see the comment on the check itself.
  *
  * The `/login`→`/dashboard` redirect lives here rather than only in the page
  * itself so it is a real 307 rather than a client-side
@@ -128,7 +129,20 @@ function degradedResponse(): NextResponse {
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
-  const { pathname, search } = request.nextUrl;
+  const { pathname, search, searchParams } = request.nextUrl;
+
+  /**
+   * `/?demo=1` — the one exemption from the signed-in bounce.
+   *
+   * `/` is the guest invoice builder, and the people most likely to need to
+   * look at it are exactly the people who can never reach it: the owner
+   * demoing the product, and anyone fixing the builder, are permanently signed
+   * in and get 307'd to `/dashboard` before the page renders. A search param
+   * rather than a second path, so there is no extra URL to keep working; and
+   * pinned to `/` alone, so it can never loosen `/login` or anything else that
+   * `PUBLIC_PATHS` covers. It grants nothing — `/` is public either way.
+   */
+  const demoingBuilder = pathname === "/" && searchParams.get("demo") === "1";
 
   // Self-gated routes answer for themselves — see `SELF_GATED_PATHS` — so
   // they skip every rule below, in both the authenticated and signed-out
@@ -178,7 +192,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     // Only bounce away from /login on a *confirmed* session. Without one the
     // cookie has not been proven live, and sending it to /dashboard risks a
     // ping-pong with `requireUser()`.
-    if (checked && authenticated) {
+    if (checked && authenticated && !demoingBuilder) {
       return NextResponse.redirect(new URL(HOME_PATH, request.url));
     }
     return clearDeadCookie(NextResponse.next(), checked && !authenticated);

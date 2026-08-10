@@ -29,6 +29,7 @@ import { DOCUMENT_TYPE_META, isUuid } from "@/lib/documents/types";
 import { add, money, subtract, zero } from "@/lib/money/money";
 import { DocumentSheet } from "@/lib/render/document-template";
 import { compactLines, documentFileTitle, documentFilename } from "@/lib/render/format";
+import { withRenderSlot } from "@/lib/render/render";
 import { pageCss } from "@/lib/render/styles";
 import { resolveRenderTheme } from "@/lib/render/theme";
 import type {
@@ -294,32 +295,50 @@ export async function renderDocumentPdf(documentId: string): Promise<RenderedDoc
   if (!model) return null;
 
   const html = await printableHtml(model);
-  const { default: puppeteer } = await import("puppeteer");
 
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"],
+  /*
+   * Inside the same process-wide budget `@/lib/render`'s renderer uses. This
+   * module launches its **own** Chromium rather than sharing that one, so
+   * without this the ceiling would only ever count half the renders happening
+   * — and this is the heavier half, since a launch costs a whole browser
+   * rather than a tab. One counter, both pipelines, or it is not a ceiling.
+   *
+   * ponytail: sharing the budget, not the browser. Collapsing the two
+   * pipelines into one is the real fix and a bigger change than this file.
+   */
+  return withRenderSlot(async () => {
+    const { default: puppeteer } = await import("puppeteer");
+
+    const browser = await puppeteer.launch({
+      headless: true,
+      args: ["--no-sandbox", "--disable-setuid-sandbox"],
+      protocolTimeout: 30_000,
+    });
+
+    try {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(15_000);
+      // `setContent`'s wait-for options are narrower than `goto`'s (no
+      // "networkidle*") — the HTML is generated locally with no further
+      // requests to settle, so "load" (fires once the logo data: URI, if any,
+      // has decoded) is both correct and all that is available here.
+      await page.setContent(html, { waitUntil: "load" });
+      const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+
+      return {
+        bytes: Buffer.from(pdf),
+        filename: documentFilename(
+          DOCUMENT_TYPE_META[model.view.documentType].label,
+          model.view.number,
+        ),
+        title: documentFileTitle(
+          model.view.business.name,
+          DOCUMENT_TYPE_META[model.view.documentType].label,
+          model.view.number,
+        ),
+      };
+    } finally {
+      await browser.close();
+    }
   });
-
-  try {
-    const page = await browser.newPage();
-    // `setContent`'s wait-for options are narrower than `goto`'s (no
-    // "networkidle*") — the HTML is generated locally with no further
-    // requests to settle, so "load" (fires once the logo data: URI, if any,
-    // has decoded) is both correct and all that is available here.
-    await page.setContent(html, { waitUntil: "load" });
-    const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
-
-    return {
-      bytes: Buffer.from(pdf),
-      filename: documentFilename(DOCUMENT_TYPE_META[model.view.documentType].label, model.view.number),
-      title: documentFileTitle(
-        model.view.business.name,
-        DOCUMENT_TYPE_META[model.view.documentType].label,
-        model.view.number,
-      ),
-    };
-  } finally {
-    await browser.close();
-  }
 }

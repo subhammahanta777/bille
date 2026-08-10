@@ -99,15 +99,37 @@ const dueDateNotBeforeIssueDate = {
 const dueDateRefinement = (value: { issueDate: string; dueDate?: string }) =>
   !value.dueDate || !value.issueDate || value.dueDate >= value.issueDate;
 
+/*
+ * The array needs a ceiling as much as a floor. Every *field* inside a line is
+ * capped, but the list itself was not: a signed-in caller posting the payload
+ * directly could send thousands of lines and make everything downstream —
+ * `totalsFor`, the live preview render, the PDF, the emailed copy — as
+ * expensive as they chose, on a single small instance shared by every tenant.
+ * A bound on the input is the only place that cost can be refused cheaply.
+ *
+ * 200 because it is far past any invoice a human sends (the editor's own line
+ * list stops being usable long before it) while still totalling and paginating
+ * in milliseconds, so it can never be the reason a real document is rejected.
+ */
+const MAX_LINES = 200;
+const TOO_MANY_LINES = `A document can have at most ${MAX_LINES} lines.`;
+
 export const documentInputSchema = documentBaseSchema
-  .extend({ lines: z.array(lineInputSchema).min(1, "Add at least one line.") })
+  .extend({
+    lines: z.array(lineInputSchema).min(1, "Add at least one line.").max(MAX_LINES, TOO_MANY_LINES),
+  })
   .refine(dueDateRefinement, dueDateNotBeforeIssueDate);
 
 export type DocumentInput = z.infer<typeof documentInputSchema>;
 
 /** What `saveDocumentAction` validates a `draft` intent against — see `draftLineInputSchema`. */
 export const documentDraftInputSchema = documentBaseSchema
-  .extend({ lines: z.array(draftLineInputSchema).min(1, "Add at least one line.") })
+  .extend({
+    lines: z
+      .array(draftLineInputSchema)
+      .min(1, "Add at least one line.")
+      .max(MAX_LINES, TOO_MANY_LINES),
+  })
   .refine(dueDateRefinement, dueDateNotBeforeIssueDate);
 
 /**

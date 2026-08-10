@@ -12,6 +12,7 @@ import {
   Select,
   TextButton,
   Textarea,
+  cn,
 } from "@/components/ui";
 import { saveDocumentAction } from "@/lib/documents/actions";
 import {
@@ -143,6 +144,13 @@ export function DocumentEditor({
     initial.lines.length > 0 ? initial.lines : [blankLine(defaultTaxRatePercent)],
   );
 
+  /**
+   * Shown by default — the sheet is the reason this layout exists — but held
+   * here rather than inside `DocumentPreview` because collapsing it has to
+   * widen the form, and the grid below is what decides that.
+   */
+  const [previewOpen, setPreviewOpen] = React.useState(true);
+
   const errors = state.fieldErrors ?? {};
 
   const updateLine = (key: string, patch: Partial<LineInput>) => {
@@ -237,10 +245,23 @@ export function DocumentEditor({
      * Form on the left, the document itself on the right — the preview is a
      * sibling of the fields, not a separate screen, so a change to a theme, a
      * logo, a line or a note is visible where it was made.
+     *
+     * The split is weighted towards the sheet rather than the form. At the
+     * 1440px the shell locks to, a 400px column scales an A4 page to about
+     * 0.5, which puts 10pt table rows at 5pt on screen — the shape of a
+     * document, not something anyone can read. Giving it up to 560px lands
+     * around 0.7, and the form does not miss the width: its widest row is six
+     * line-item fields, which were being stretched, not filled.
+     *
+     * Collapsed, the preview column disappears entirely and the form gets the
+     * lot — which is the right layout for someone typing twenty lines.
      */
     <form
       action={formAction}
-      className="grid grid-cols-1 gap-lg xl:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] xl:items-start"
+      className={cn(
+        "grid grid-cols-1 gap-lg xl:items-start",
+        previewOpen && "xl:grid-cols-[minmax(0,1fr)_minmax(420px,560px)]",
+      )}
     >
       <input type="hidden" name="id" value={documentId ?? ""} />
       <input type="hidden" name="payload" value={payload} />
@@ -580,6 +601,8 @@ export function DocumentEditor({
         payload={payload}
         documentId={documentId}
         title={`${meta.label} ${numberPreview} preview`}
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
       />
     </form>
   );

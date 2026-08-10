@@ -103,7 +103,7 @@ export async function renderDocumentPrintHtml(
 // ponytail: one shared browser instance for the life of the process, relaunched
 // lazily if it dies. A crashed render leaks nothing (each call gets its own
 // page/tab and closes it), but a heavier deployment that wants isolation
-// between tenants or a hard concurrency cap should pool browsers instead.
+// between tenants should pool browsers instead.
 let browserPromise: Promise<Browser> | null = null;
 
 function launchBrowser(): Promise<Browser> {
@@ -113,6 +113,12 @@ function launchBrowser(): Promise<Browser> {
     // environments (including this one); Puppeteer's own process isolation
     // between page and browser is what actually protects the host here.
     args: ["--no-sandbox", "--disable-setuid-sandbox"],
+    // Puppeteer's default is three minutes: a CDP command that never answers
+    // — a tab wedged on a pathological layout, a Chromium that half-died —
+    // holds its caller, its request and one of the slots counted below for
+    // all of it. Nothing here legitimately takes longer than a few seconds,
+    // so a request-shaped ceiling turns a hang into a failure.
+    protocolTimeout: 30_000,
   });
 }
 
@@ -140,27 +146,83 @@ export async function closeRenderBrowser(): Promise<void> {
 }
 
 /**
+ * Thrown when a PDF render arrives while the ceiling below is already taken.
+ *
+ * Its own class so a route handler can tell "come back in a second" apart from
+ * "this document cannot be rendered" and answer 503 rather than 502 — the two
+ * mean opposite things to whoever is looking at the logs.
+ */
+export class RenderBusyError extends Error {
+  constructor() {
+    super("The renderer is busy. Try that download again in a moment.");
+    this.name = "RenderBusyError";
+  }
+}
+
+// ponytail: a bare in-flight count, not a queue — over the ceiling the caller
+// is turned away rather than parked behind a tab it will wait on for as long
+// as the protocol timeout allows. Each concurrent render is a live Chromium
+// tab laying out a full document, and this ships to one free-tier instance
+// (render.yaml: `plan: free`, shared CPU, 512 MB) where a handful of them is
+// already the whole container. Four leaves room for the app itself. A
+// deployment with real headroom wants a bounded queue with a wait timeout, so
+// a burst is slow instead of refused; that is a different piece of code.
+const MAX_CONCURRENT_PDFS = 4;
+let inFlightPdfs = 0;
+
+/**
+ * Runs `work` inside the process-wide PDF budget, or refuses.
+ *
+ * Exported because this is not the only Puppeteer pipeline in the application:
+ * `src/lib/export/pdf.ts` launches its own browser for the bulk document
+ * export. A ceiling that only one of the two respects is not a ceiling — the
+ * container can still be filled by the path that does not check. Every caller
+ * that starts a Chromium render goes through here.
+ *
+ * Checked and claimed with no `await` in between, which is the whole reason a
+ * plain counter is safe: nothing else can interleave between the two.
+ */
+export async function withRenderSlot<T>(work: () => Promise<T>): Promise<T> {
+  if (inFlightPdfs >= MAX_CONCURRENT_PDFS) throw new RenderBusyError();
+  inFlightPdfs += 1;
+  try {
+    return await work();
+  } finally {
+    inFlightPdfs -= 1;
+  }
+}
+
+/**
  * The downloaded PDF (§4.2). Print resolution, correct page size and margins,
  * repeating table headers — all driven by `theme.page` through the `@page`
  * rule `pageCss` emits, which `preferCSSPageSize` tells Chromium to honour
  * instead of a JS-supplied format/margin that could disagree with it.
+ *
+ * Throws {@link RenderBusyError} when too many renders are already running.
  */
 export async function renderDocumentPdf(
   model: DocumentRenderModel,
   options?: RenderOptions,
 ): Promise<Buffer> {
-  const html = await renderDocumentPrintHtml(model, options);
-  const browser = await getBrowser();
-  const page = await browser.newPage();
-  try {
-    // No network requests to wait for — the logo is an inlined `data:` URI —
-    // so "load" (image decode included) is enough, and it is also the widest
-    // `waitUntil` value `setContent` accepts.
-    await page.setContent(html, { waitUntil: "load" });
-    await page.emulateMediaType("print");
-    const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
-    return Buffer.from(pdf);
-  } finally {
-    await page.close().catch(() => {});
-  }
+  return withRenderSlot(async () => {
+    const html = await renderDocumentPrintHtml(model, options);
+    const browser = await getBrowser();
+    const page = await browser.newPage();
+    try {
+      // Bounds `setContent` below, which would otherwise sit on Puppeteer's
+      // 30s default while holding a slot. The page has nothing to fetch, so
+      // anything approaching this is a wedged tab, not a slow one.
+      page.setDefaultTimeout(15_000);
+      // No network requests to wait for — the logo is an inlined `data:` URI,
+      // which `buildLogo` in `./view.ts` enforces rather than assumes — so
+      // "load" (image decode included) is enough, and it is also the widest
+      // `waitUntil` value `setContent` accepts.
+      await page.setContent(html, { waitUntil: "load" });
+      await page.emulateMediaType("print");
+      const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
+      return Buffer.from(pdf);
+    } finally {
+      await page.close().catch(() => {});
+    }
+  });
 }

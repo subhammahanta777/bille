@@ -46,6 +46,14 @@ const envSchema = z.object({
    * in Resend.
    */
   RESEND_API_KEY: z.string().optional(),
+  /**
+   * Google OAuth client credentials. Both optional and both required together:
+   * "Sign in with Google" is an entirely absent feature when either is unset —
+   * the button is not rendered and `/api/auth/google/*` answers 404 — rather
+   * than a button that leads to a 500. Use `googleSsoConfigured()` below to ask.
+   */
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -66,3 +74,15 @@ function loadEnv(): Env {
 }
 
 export const env = loadEnv();
+
+/**
+ * Whether Google SSO is wired up. The one place that decides it, so the button
+ * and the routes can never disagree — a rendered button whose route 404s is
+ * worse than no button.
+ *
+ * Server-side only, like everything else here: call it in a Server Component
+ * and pass the boolean down as a prop.
+ */
+export function googleSsoConfigured(): boolean {
+  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+}
