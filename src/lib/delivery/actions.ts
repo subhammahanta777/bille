@@ -27,9 +27,11 @@ import { getDocumentDetail, type DocumentDetail } from "@/lib/documents/queries"
 import { DOCUMENT_TYPE_META } from "@/lib/documents/types";
 import { queueEmail } from "@/lib/email/queue";
 import { EmailTemplateError } from "@/lib/email/send";
+import { signPublicLinkToken } from "@/lib/public-links/token";
 import { documentFilename } from "@/lib/render/format";
 import { renderDocumentPdf } from "@/lib/render/render";
 import { buildDocumentRenderModel } from "@/lib/render/view";
+import { env } from "@/env";
 
 import { sendDocumentInputSchema, type SendDocumentFormState } from "./schema";
 
@@ -126,6 +128,11 @@ export async function sendDocumentAction(
         dueDate: document.dueDate,
         total: document.total,
         amountDue: document.balance,
+        // The public payable page, so the email carries a "View invoice"
+        // button the client can actually open and pay from — not the owner's
+        // authenticated route. Delivery only runs on an issued document, so the
+        // token always resolves. Same fix the reminders got.
+        viewUrl: `${env.APP_URL.replace(/\/+$/, "")}/pay/${signPublicLinkToken(documentId, null)}`,
         message: body,
         paymentInstructions: document.paymentInstructions,
       },

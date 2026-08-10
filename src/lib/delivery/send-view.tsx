@@ -7,6 +7,8 @@ import { DOCUMENT_TYPE_META } from "@/lib/documents/types";
 import { resolveBrand } from "@/lib/email/brand";
 import { readSettingsRow } from "@/lib/email/settings-read";
 import { renderTemplate } from "@/lib/email/templates";
+import { signPublicLinkToken } from "@/lib/public-links/token";
+import { env } from "@/env";
 
 import { SendDocumentForm } from "./send-form";
 import {
@@ -125,6 +127,9 @@ export async function SendDocumentView({ documentId, backHref }: SendDocumentVie
     dueDate: document.dueDate,
     total: document.total,
     amountDue: document.balance,
+    // Same payable link the sent email carries, so the owner's preview shows
+    // the "View invoice" button the client will actually get.
+    viewUrl: `${env.APP_URL.replace(/\/+$/, "")}/pay/${signPublicLinkToken(document.id, null)}`,
     message: defaultBody,
     paymentInstructions: document.paymentInstructions,
     locale,
