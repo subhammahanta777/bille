@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { db } from "@/db/client";
 import { hashPassword } from "@/db/password";
-import { businesses, users } from "@/db/schema";
+import { businesses, themes, users } from "@/db/schema";
 import { env } from "@/env";
 import { record as recordAudit } from "@/lib/audit/log";
 import { consumeSignupAttempt, requesterIp } from "@/lib/auth/rate-limit";
@@ -109,6 +109,22 @@ export async function createOwnerAction(
         .values({ name: DEFAULT_BUSINESS_NAME })
         .returning({ id: businesses.id });
       if (!business) throw new Error("The business could not be created.");
+
+      // A brand-new business starts with no themes, which left the branding
+      // picker empty and gave documents nothing to select. Provision the house
+      // default here so every business has one from the moment it exists — the
+      // column defaults supply the actual Action-Blue style, so only the
+      // identity fields need stating. Inside the same transaction as the
+      // business, so a business never exists without its default theme.
+      await tx.insert(themes).values({
+        businessId: business.id,
+        name: "Bille Default",
+        description:
+          "The house style: Action Blue as the only accent, ink-black text on white, hairline rules, no shadows.",
+        scope: "account",
+        isDefault: true,
+        isSystem: true,
+      });
 
       const [row] = await tx
         .insert(users)
