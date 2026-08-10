@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 
 import { Button, ButtonLink } from "@/components/ui";
 import { confirmVerificationAction } from "@/lib/accounts/verification";
@@ -12,13 +12,17 @@ export function ConfirmVerificationForm({ token }: { token: string }) {
     emptyAccountFormState,
   );
 
+  useEffect(() => {
+    if (state.status === "success") window.location.replace("/dashboard");
+  }, [state.status]);
+
   if (state.status === "success") {
     return (
       <div className="flex flex-col gap-md">
         <p role="status" className="text-body text-ink">
           {state.message}
         </p>
-        <ButtonLink href="/dashboard" fullWidth>
+        <ButtonLink href="/dashboard" fullWidth prefetch={false}>
           Continue
         </ButtonLink>
       </div>

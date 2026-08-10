@@ -18,8 +18,6 @@
  */
 
 import { eq, sql } from "drizzle-orm";
-import { refresh } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { db } from "@/db/client";
@@ -289,13 +287,8 @@ export async function confirmVerificationAction(
     }
   }
 
-  // Confirming here flips what `(app)/layout.tsx`'s gate decides on the very
-  // next navigation. Without `refresh()`, the client's cached dynamic data for
-  // a route visited before confirmation (e.g. an earlier bounce off
-  // `/dashboard` to `/verify-email`) can still be served stale on the
-  // "Continue" click that follows — a blank flash while the client
-  // reconciles. This marks it stale so that click always refetches live.
-  refresh();
-
-  redirect("/dashboard");
+  // The dashboard was visited before confirmation and its redirect response
+  // can still be present in the App Router cache. Let the client perform a
+  // full document navigation so the verified layout is fetched from scratch.
+  return { status: "success", message: "Email confirmed. Opening your dashboard…" };
 }
