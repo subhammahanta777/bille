@@ -183,10 +183,14 @@ export function ClaimRunner({ verified }: { verified: boolean }) {
       {state.phase === "empty" ? (
         <Card padding="lg" className="text-center">
           <h1 className="font-display text-body-strong text-ink">Nothing to finish here.</h1>
-          <p className="mx-auto mt-xs max-w-[46ch] text-body text-ink-muted-80">
-            This page finishes an invoice started on the front page, and there isn&apos;t one
-            waiting in this browser — which is exactly what you&apos;d expect if you opened the link
-            directly, or already claimed it.
+          <p className="mx-auto mt-xs max-w-[48ch] text-body text-ink-muted-80">
+            This page finishes an invoice started on the front page, and there isn&apos;t one waiting
+            in this browser — which is what you&apos;d expect if you opened the link directly, or
+            already claimed it.
+          </p>
+          <p className="mx-auto mt-sm max-w-[48ch] text-caption text-ink-muted-48">
+            Started one in a different window or a private tab? An invoice is saved in the browser
+            where you built it — open Bille there and press Download again to finish it.
           </p>
           <ButtonLink href={next.href} className="mt-lg">
             {next.label}

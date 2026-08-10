@@ -18,6 +18,7 @@ import {
   TextLink,
 } from "@/components/ui";
 import { GettingStarted } from "@/components/onboarding/getting-started";
+import { ResumeDraftBanner } from "@/components/onboarding/resume-draft-banner";
 import { getOnboardingStatus } from "@/lib/onboarding/status";
 import { PeriodPicker } from "@/components/reports/period-picker";
 import { RevenueBars } from "@/components/reports/revenue-bars";
@@ -101,6 +102,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         subtitle={`Where the business stands for ${period.label.toLowerCase()}.`}
         action={<ButtonLink href="/invoices/new">New invoice</ButtonLink>}
       />
+
+      <ResumeDraftBanner />
 
       <GettingStarted status={onboarding} />
 
