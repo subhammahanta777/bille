@@ -17,6 +17,8 @@ import {
   Table,
   TextLink,
 } from "@/components/ui";
+import { GettingStarted } from "@/components/onboarding/getting-started";
+import { getOnboardingStatus } from "@/lib/onboarding/status";
 import { PeriodPicker } from "@/components/reports/period-picker";
 import { RevenueBars } from "@/components/reports/revenue-bars";
 import { CountTile, StatTile } from "@/components/reports/stat-tile";
@@ -74,7 +76,10 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
 
   const canViewFinancials = await currentUserCan("view_financials");
   const period = resolvePeriod(firstParam(params.period) || undefined);
-  const years = await listDocumentYears();
+  const [years, onboarding] = await Promise.all([
+    listDocumentYears(),
+    getOnboardingStatus(user.businessId),
+  ]);
 
   const [summary, recent, overdue, upcoming] = await Promise.all([
     canViewFinancials ? getDashboardSummary(period) : null,
@@ -96,6 +101,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         subtitle={`Where the business stands for ${period.label.toLowerCase()}.`}
         action={<ButtonLink href="/invoices/new">New invoice</ButtonLink>}
       />
+
+      <GettingStarted status={onboarding} />
 
       <div className="mb-lg">
         <PeriodPicker basePath="/dashboard" current={period.key} years={years} />
