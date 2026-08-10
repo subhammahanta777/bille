@@ -79,6 +79,27 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
+      # Stripe billing (Free = 1 invoice/month, Unlimited = $1/month). All three
+      # optional and only useful together: with any unset, the free-tier cap is
+      # shown and nudged but never enforced (nobody is blocked from a feature
+      # they cannot yet pay for), the checkout route 404s, and the webhook
+      # rejects. Set all three and the paywall activates. See billingEnabled()
+      # in src/env.ts.
+      #
+      # - STRIPE_SECRET_KEY:     sk_live_… from the Stripe dashboard.
+      # - STRIPE_PRICE_ID:       price_… — create a $1/month recurring Price and
+      #                          copy its id. This is the plan customers buy.
+      # - STRIPE_WEBHOOK_SECRET: whsec_… — add an endpoint at
+      #                          https://<your-domain>/api/billing/webhook
+      #                          subscribed to checkout.session.completed and
+      #                          customer.subscription.deleted, then copy its
+      #                          signing secret.
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_PRICE_ID
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
       # Cloudflare R2 (S3-compatible) — where uploaded logos/brand assets are
       # stored. Required on Render: the free plan has no persistent disk, so
       # anything written to the container's own filesystem is lost on every
