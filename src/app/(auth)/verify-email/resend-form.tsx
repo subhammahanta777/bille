@@ -2,7 +2,7 @@
 
 import { useActionState, useTransition } from "react";
 
-import { Button, TextButton } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { resendVerificationEmailAction } from "@/lib/accounts/verification";
 import { logoutAction } from "@/lib/auth/actions";
 import type { AccountFormState } from "@/lib/accounts/schema";
@@ -53,8 +53,13 @@ export function SignOutButton() {
   const [pending, startTransition] = useTransition();
 
   return (
-    <TextButton disabled={pending} onClick={() => startTransition(async () => logoutAction())}>
-      {pending ? "Signing out…" : "sign out"}
-    </TextButton>
+    <Button
+      type="button"
+      variant="secondary"
+      disabled={pending}
+      onClick={() => startTransition(async () => logoutAction())}
+    >
+      {pending ? "Signing out…" : "Sign out"}
+    </Button>
   );
 }

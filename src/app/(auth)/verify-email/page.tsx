@@ -50,9 +50,12 @@ export default async function VerifyEmailPage() {
         <ResendVerificationForm />
       </Card>
 
-      <p className="mt-lg text-center text-caption text-ink-muted-48">
-        Wrong address, or not you? <SignOutButton /> and sign in as someone else.
-      </p>
+      <div className="mt-lg flex flex-col items-center gap-xs">
+        <SignOutButton />
+        <p className="text-center text-caption text-ink-muted-48">
+          Wrong address, or not you? Sign out and sign in as someone else.
+        </p>
+      </div>
     </>
   );
 }
