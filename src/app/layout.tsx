@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 
+import { env } from "@/env";
+
 /*
  * SF Pro is proprietary and only resolves on Apple platforms. Inter is the
  * substitute named in DESIGN-apple.md; loading it here means a PDF rendered by
@@ -13,12 +15,36 @@ const inter = Inter({
   display: "swap",
 });
 
+/*
+ * The whole growth loop is people pasting the URL into Slack, DMs and tweets,
+ * so the link has to arrive as a card, not a bare blue string. `metadataBase`
+ * turns the file-convention `opengraph-image` into an absolute URL (it defaults
+ * to `APP_URL`, so this is inert-safe locally and correct once APP_URL is the
+ * real domain in prod), and the `openGraph`/`twitter` blocks give the card its
+ * title, description and large image. The default description doubles as the
+ * one-line pitch a search result shows.
+ */
 export const metadata: Metadata = {
+  metadataBase: new URL(env.APP_URL),
   title: {
-    default: "Bille",
+    default: "Bille — Make an invoice, free",
     template: "%s — Bille",
   },
-  description: "Invoicing and business management.",
+  description:
+    "Build a professional invoice in your browser, free — no account needed to start. Pick a look, download the PDF, keep it in a free account when you are ready.",
+  openGraph: {
+    type: "website",
+    siteName: "Bille",
+    title: "Make an invoice, free",
+    description:
+      "Build a professional invoice in your browser and download the PDF — no account needed to start.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Make an invoice, free",
+    description:
+      "Build a professional invoice in your browser and download the PDF — no account needed to start.",
+  },
 };
 
 /*

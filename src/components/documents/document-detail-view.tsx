@@ -21,6 +21,7 @@ import {
 import { currentUserCan, requireUser } from "@/lib/auth";
 import { AUDIT_ACTION_LABELS, listAuditEntries } from "@/lib/audit/log";
 import { InvoiceUpgradeNudge } from "@/components/billing/upgrade-nudge";
+import { ShareLink } from "./share-link";
 import { getDocumentDetail } from "@/lib/documents/queries";
 import {
   DOCUMENT_STATUS_LABELS,
@@ -120,6 +121,10 @@ export async function DocumentDetailView({ documentId }: { documentId: string })
         documentType={document.documentType}
         status={document.status}
       />
+
+      {meta.billable && canSend && !isDraft && document.status !== "cancelled" ? (
+        <ShareLink documentId={document.id} />
+      ) : null}
 
       <div className="grid grid-cols-1 gap-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-lg">

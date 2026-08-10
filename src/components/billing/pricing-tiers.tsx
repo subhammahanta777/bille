@@ -40,7 +40,7 @@ export function PricingTiers({ currentPlan, billingLive, signUpHref }: PricingTi
     <div className="grid grid-cols-1 gap-lg sm:grid-cols-2">
       <Tier
         name="Free"
-        price="£0"
+        price="$0"
         cadence="forever"
         tagline="Everything you need to send your first invoice."
         features={FREE_FEATURES}

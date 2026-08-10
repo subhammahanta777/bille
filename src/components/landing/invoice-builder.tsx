@@ -287,6 +287,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
             <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2">
               <Input
                 label="Business name"
+                placeholder="Northwind Studio"
                 value={business.name}
                 error={errorFor("business.name")}
                 onChange={(event) => updateBusiness({ name: event.target.value })}
@@ -295,6 +296,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
                 type="email"
                 label="Email"
                 inputMode="email"
+                placeholder="hello@northwind.studio"
                 value={business.email ?? ""}
                 error={errorFor("business.email")}
                 onChange={(event) => updateBusiness({ email: event.target.value })}
@@ -344,12 +346,14 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
             <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2">
               <Input
                 label="Client name"
+                placeholder="Acme Ltd"
                 value={client.companyName}
                 error={errorFor("client.companyName")}
                 onChange={(event) => updateClient({ companyName: event.target.value })}
               />
               <Input
                 label="Contact person"
+                placeholder="Jordan Lee"
                 value={client.contactPerson}
                 onChange={(event) => updateClient({ contactPerson: event.target.value })}
               />
@@ -467,6 +471,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
                   <Input
                     label={index === 0 ? "Description" : undefined}
                     aria-label="Description"
+                    placeholder={index === 0 ? "Website design — 20 hours" : undefined}
                     value={line.description}
                     error={errorFor(`lines.${index}.description`)}
                     onChange={(event) => updateLine(line.key, { description: event.target.value })}

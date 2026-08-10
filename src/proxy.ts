@@ -101,6 +101,11 @@ const SELF_GATED_PATHS = [
   // it to upgrade, and a signed-out visitor to see it before deciding. Neither
   // direction should be redirected, which is exactly what self-gated means.
   "/pricing",
+  // The social share card. It has no file extension, so the matcher does not
+  // exclude it the way it does robots.txt/sitemap.xml — and a crawler fetching
+  // it has no session, so without this it would be 307'd to /login and every
+  // shared link would render cardless.
+  "/opengraph-image",
 ];
 
 /** Where a signed-in request for `/` and for `/login` is sent. */

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 
-import { ButtonLink, Card, MoneyText, StatusPill } from "@/components/ui";
+import { ButtonLink, Card, MoneyText, StatusPill, TextLink } from "@/components/ui";
 import { DOCUMENT_STATUS_LABELS, DOCUMENT_TYPE_META, statusPillFor } from "@/lib/documents/types";
 import { resolvePublicDocument } from "@/lib/public-links/access";
 import { getPublicPaymentOptions } from "@/lib/public-links/payment-options";
@@ -94,10 +94,25 @@ export default async function PublicDocumentPage({ params }: PageProps<"/pay/[to
         />
       </Card>
 
-      <div className="flex justify-center pb-xl">
+      <div className="flex justify-center">
         <ButtonLink href={`/pay/${token}/pdf`} variant="secondary" prefetch={false}>
           Download PDF
         </ButtonLink>
+      </div>
+
+      {/*
+        The one place the product reaches its highest-intent audience: a
+        business that is being invoiced is a business that sends invoices. A
+        quiet line, not a banner — it markets to the recipient without getting
+        in the way of the invoice they came to pay.
+      */}
+      <div className="border-t border-hairline pb-xl pt-lg text-center">
+        <p className="text-caption text-ink-muted-80">
+          This invoice was made with Bille.{" "}
+          <TextLink href="/" prefetch={false}>
+            Make your own, free →
+          </TextLink>
+        </p>
       </div>
     </div>
   );
