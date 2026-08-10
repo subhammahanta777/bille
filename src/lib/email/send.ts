@@ -152,8 +152,9 @@ export async function sendEmail<K extends EmailTemplateName>(
   // `settingsRow` is still read for both: it only feeds `resolveBrand()` below
   // (business name, address, etc. shown *in* the email), which is unrelated to
   // which SMTP identity sends it.
+  const systemTemplate = isSystemEmailTemplate(template);
   const [config, settingsRow] = await Promise.all([
-    isSystemEmailTemplate(template) ? Promise.resolve(resolveSystemConfig()) : resolveConfig(options.businessId),
+    systemTemplate ? Promise.resolve(resolveSystemConfig()) : resolveConfig(options.businessId),
     readSettingsRow(options.businessId),
   ]);
   const brand = resolveBrand(settingsRow);
@@ -191,6 +192,43 @@ export async function sendEmail<K extends EmailTemplateName>(
     entityId: options.entityId ?? null,
     userId: options.actorId !== undefined ? options.actorId : null,
   });
+
+  // Resend is the production transport whenever its API key is present. This
+  // check must happen before the no-SMTP mailbox fallback: Render blocks SMTP,
+  // so a business intentionally has no SMTP credentials while Resend is fully
+  // able to deliver over HTTPS. Business messages use Bille's verified system
+  // address as From and keep the business address as Reply-To; Resend rejects
+  // arbitrary customer domains in From.
+  if (env.NODE_ENV === "production" && env.RESEND_API_KEY) {
+    const resendMail = systemTemplate
+      ? mail
+      : {
+          ...mail,
+          from: formatAddress(resolveSystemConfig().from),
+          replyTo:
+            mail.replyTo ??
+            (isEmailAddress(config.from.address) ? config.from.address : undefined),
+        };
+    const resend = await deliverViaResend(env.RESEND_API_KEY, resendMail);
+    await recordAudit({
+      ...auditEntity(),
+      action: resend.ok ? "sent" : "status_changed",
+      summary: resend.ok
+        ? `"${rendered.subject}" sent to ${recipients.join(", ")} via Resend.`
+        : `"${rendered.subject}" failed to send to ${recipients.join(", ")} via Resend: ${resend.error}`,
+    });
+    return {
+      status: resend.ok ? "sent" : "failed",
+      channel: "smtp",
+      template,
+      recipients,
+      subject: rendered.subject,
+      messageId: resend.ok ? resend.id : null,
+      mailboxPath: null,
+      error: resend.ok ? null : resend.error,
+      errorCode: null,
+    };
+  }
 
   if (useMailbox) {
     try {
@@ -230,31 +268,6 @@ export async function sendEmail<K extends EmailTemplateName>(
         errorCode: null,
       };
     }
-  }
-
-  // Resend takes precedence over SMTP for real sends: Render (and most PaaS)
-  // block outbound SMTP ports, so nodemailer just times out there. Same
-  // rendered `mail`, delivered over HTTPS instead.
-  if (env.RESEND_API_KEY) {
-    const resend = await deliverViaResend(env.RESEND_API_KEY, mail);
-    await recordAudit({
-      ...auditEntity(),
-      action: resend.ok ? "sent" : "status_changed",
-      summary: resend.ok
-        ? `"${rendered.subject}" sent to ${recipients.join(", ")} via Resend.`
-        : `"${rendered.subject}" failed to send to ${recipients.join(", ")} via Resend: ${resend.error}`,
-    });
-    return {
-      status: resend.ok ? "sent" : "failed",
-      channel: "smtp",
-      template,
-      recipients,
-      subject: rendered.subject,
-      messageId: resend.ok ? resend.id : null,
-      mailboxPath: null,
-      error: resend.ok ? null : resend.error,
-      errorCode: null,
-    };
   }
 
   // `useMailbox` is false only when `isSmtpConfigured(config)` is true, which

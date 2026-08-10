@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const readStoredSmtpConfig = vi.fn();
 const readSettingsRow = vi.fn();
 const deliverViaSmtp = vi.fn();
+const deliverViaResend = vi.fn();
 const recordAudit = vi.fn();
 
 vi.mock("server-only", () => ({}));
@@ -22,6 +23,7 @@ vi.mock("@/db/client", () => ({ db: new Proxy({}, { get: () => { throw new Error
 vi.mock("./credential-store", () => ({ readStoredSmtpConfig: (...args: unknown[]) => readStoredSmtpConfig(...args) }));
 vi.mock("./settings-read", () => ({ readSettingsRow: (...args: unknown[]) => readSettingsRow(...args) }));
 vi.mock("./transport", () => ({ deliverViaSmtp: (...args: unknown[]) => deliverViaSmtp(...args) }));
+vi.mock("./resend", () => ({ deliverViaResend: (...args: unknown[]) => deliverViaResend(...args) }));
 vi.mock("@/lib/audit/log", () => ({ record: (...args: unknown[]) => recordAudit(...args) }));
 
 const ORIGINAL_ENV = { ...process.env };
@@ -69,6 +71,7 @@ describe("sendEmail — system vs per-business config resolution", () => {
       defaultLocale: null,
     });
     deliverViaSmtp.mockResolvedValue({ ok: true, info: { messageId: "<test@local>" } });
+    deliverViaResend.mockResolvedValue({ ok: true, id: "re_test" });
     recordAudit.mockResolvedValue(undefined);
 
     process.env.SYSTEM_SMTP_HOST = "smtp.titan.email";
@@ -78,6 +81,7 @@ describe("sendEmail — system vs per-business config resolution", () => {
     process.env.SYSTEM_SMTP_PASSWORD = "system-pass";
     process.env.SYSTEM_MAIL_FROM_NAME = "Bille";
     process.env.SYSTEM_MAIL_FROM_ADDRESS = "info@finvoyce.com";
+    delete process.env.RESEND_API_KEY;
   });
 
   afterEach(() => {
@@ -132,6 +136,36 @@ describe("sendEmail — system vs per-business config resolution", () => {
       expect.objectContaining({
         businessId: "22222222-2222-2222-2222-222222222222",
         action: "sent",
+      }),
+    );
+  });
+
+  it("uses Resend in production even when the business has no SMTP server", async () => {
+    process.env.RESEND_API_KEY = "re_key";
+    readStoredSmtpConfig.mockResolvedValue(null);
+    const { sendEmail } = await freshSend();
+
+    const result = await sendEmail(
+      "document_delivery",
+      "client@example.test",
+      {
+        documentTypeLabel: "Invoice",
+        documentNumber: "INV-0001",
+        clientName: "Client Co",
+        issueDate: "2026-01-01",
+        total: { amount: 1000, currency: "USD" },
+        amountDue: { amount: 1000, currency: "USD" },
+      },
+      { businessId: "22222222-2222-2222-2222-222222222222" },
+    );
+
+    expect(result.status).toBe("sent");
+    expect(deliverViaSmtp).not.toHaveBeenCalled();
+    expect(deliverViaResend).toHaveBeenCalledWith(
+      "re_key",
+      expect.objectContaining({
+        from: "Bille <info@finvoyce.com>",
+        replyTo: "business@example.test",
       }),
     );
   });
