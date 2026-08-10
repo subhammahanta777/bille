@@ -23,6 +23,21 @@ const envSchema = z.object({
   REDIS_URL: connectionString(["redis", "rediss"], "REDIS_URL"),
   /** Absolute origin used to build links in emails and PDFs. */
   APP_URL: z.string().default("http://localhost:3000"),
+  /**
+   * How many trusted reverse-proxy hops sit in front of the app, i.e. how many
+   * entries at the *right* end of `X-Forwarded-For` were written by
+   * infrastructure we control rather than by the client. The client-facing IP
+   * used to key the auth throttles is read that many positions from the right,
+   * so a forged `X-Forwarded-For:` the client prepends never becomes the key.
+   *
+   * Default 1 matches a single edge proxy (Render, a bare nginx). Set to 0 for
+   * a direct-to-Node deployment where the header is entirely untrusted, or to
+   * the real hop count behind a deeper chain (e.g. Cloudflare in front of
+   * Render → 2). Getting this wrong under-counts, not over-trusts: too-low a
+   * value keys on a proxy IP (throttles a whole hop together — safe), too-high
+   * a value reaches into client-forgeable territory (the bug this fixes).
+   */
+  TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
 });
 
 export type Env = z.infer<typeof envSchema>;

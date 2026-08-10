@@ -14,7 +14,7 @@ import "server-only";
  * call `requirePermission("view_document")` itself before reaching here.
  */
 
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/db/client";
 import {
@@ -191,6 +191,17 @@ function buildTotals(document: Document, paid: Money): RenderTotals {
 export interface BuildDocumentRenderModelOptions {
   /** Per-export page override — the download button's "Letter" toggle, etc. */
   pageOverrides?: Partial<RenderThemePage>;
+  /**
+   * Constrain the lookup to one business. A caller that resolves the id from a
+   * *session* (the authenticated PDF route) MUST pass this: without it the
+   * builder loads any document by id alone, and any signed-in user could then
+   * read another tenant's document by guessing or harvesting its UUID. Callers
+   * that resolve the id from a per-document token (public links) or from a
+   * query already scoped to a business (the delivery flow, the recurring
+   * worker) legitimately leave it unset — the id itself is already tenant-safe
+   * there.
+   */
+  businessId?: string;
 }
 
 /**
@@ -202,7 +213,15 @@ export async function buildDocumentRenderModel(
   documentId: string,
   options: BuildDocumentRenderModelOptions = {},
 ): Promise<DocumentRenderModel | null> {
-  const [document] = await db.select().from(documents).where(eq(documents.id, documentId)).limit(1);
+  const [document] = await db
+    .select()
+    .from(documents)
+    .where(
+      options.businessId
+        ? and(eq(documents.id, documentId), eq(documents.businessId, options.businessId))
+        : eq(documents.id, documentId),
+    )
+    .limit(1);
   if (!document) return null;
 
   const [lineRows, clientRow, settingsRow, branding, paymentRows, createdByRow] = await Promise.all([

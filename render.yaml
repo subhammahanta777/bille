@@ -51,6 +51,13 @@ services:
       # to build links in emails and PDFs — see src/env.ts.
       - key: APP_URL
         sync: false
+      # Trusted reverse-proxy hops in front of the app. Render terminates TLS at
+      # a single edge proxy that appends the real client IP to X-Forwarded-For,
+      # so 1 is correct here and the auth throttles key on the real client
+      # rather than a value the client can forge. Raise to 2 only if you put
+      # Cloudflare (or another proxy) in front of Render.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
       # Cloudflare R2 (S3-compatible) — where uploaded logos/brand assets are
       # stored. Required on Render: the free plan has no persistent disk, so
       # anything written to the container's own filesystem is lost on every

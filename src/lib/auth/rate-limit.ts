@@ -1,5 +1,9 @@
 import "server-only";
 
+import { headers } from "next/headers";
+
+import { env } from "@/env";
+
 /**
  * A small fixed-window throttle, shared by every unauthenticated
  * account-lifecycle endpoint that a script could otherwise hammer: login,
@@ -95,4 +99,43 @@ export function clearLoginAttempts(key: string): void {
 /** Records a signup attempt against `key` (the requester's IP) and reports whether it may proceed. */
 export function consumeSignupAttempt(key: string): RateLimitResult {
   return consumeAttempt("signup", key, SIGNUP_MAX_ATTEMPTS, SIGNUP_WINDOW_MS);
+}
+
+/**
+ * The requester's IP for throttle keying, read from the trusted right end of
+ * `X-Forwarded-For`.
+ *
+ * `X-Forwarded-For` is `client, proxy1, proxy2, …`: each proxy *appends* the
+ * address it received the request from, so the entries our own infrastructure
+ * wrote are the rightmost ones and anything the client itself sent is pushed to
+ * the left. Reading `TRUSTED_PROXY_HOPS` positions from the right lands on the
+ * IP the outermost trusted proxy actually observed; taking `[0]` — the old
+ * behaviour — read whatever the client put in the header, so an attacker only
+ * had to vary `X-Forwarded-For` each request to get a fresh counter and walk
+ * straight past the login/signup throttle.
+ *
+ * Falls back to `x-real-ip`, then a single shared `"unknown"` bucket. A shared
+ * bucket over-throttles (everyone with no resolvable IP shares one counter),
+ * which fails safe — the opposite of the bypass above.
+ */
+export async function requesterIp(): Promise<string> {
+  const h = await headers();
+  const hops = env.TRUSTED_PROXY_HOPS;
+
+  // hops === 0 means no trusted proxy writes the header, so it is entirely
+  // client-controlled and must not be read at all.
+  if (hops >= 1) {
+    const parts = (h.get("x-forwarded-for") ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "");
+    if (parts.length > 0) {
+      // hops positions from the right — the IP the outermost trusted proxy
+      // observed. Clamped to 0 so a chain shorter than the configured hop
+      // count degrades to the leftmost real entry rather than throwing.
+      return parts[Math.max(0, parts.length - hops)] as string;
+    }
+  }
+
+  return h.get("x-real-ip")?.trim() || "unknown";
 }

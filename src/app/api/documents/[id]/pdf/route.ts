@@ -48,12 +48,16 @@ export async function GET(
   context: RouteContext<"/api/documents/[id]/pdf">,
 ): Promise<Response> {
   const user = await getCurrentUser();
-  if (!can(user, "view_document")) return notFound();
+  if (!user || !can(user, "view_document")) return notFound();
 
   const { id } = await context.params;
   if (!UUID_PATTERN.test(id)) return notFound();
 
-  const model = await buildDocumentRenderModel(id);
+  // Scoped to the caller's own business: `view_document` is true for every
+  // active role, so it answers "may this user read documents", not "may this
+  // user read *this* document". Without the businessId scope the handler would
+  // stream any tenant's PDF to any signed-in user who knows its id.
+  const model = await buildDocumentRenderModel(id, { businessId: user.businessId });
   if (!model) return notFound();
 
   let pdf: Buffer;

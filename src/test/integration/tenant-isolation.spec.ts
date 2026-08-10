@@ -22,6 +22,7 @@ import { archiveClientAction, updateClientAction } from "@/lib/clients/actions";
 import { emptyClientFormState } from "@/lib/clients/schema";
 import { getClientById, listClients } from "@/lib/clients/queries";
 import { getDocumentDetail, getDocumentForEditing, listDocuments } from "@/lib/documents/queries";
+import { buildDocumentRenderModel } from "@/lib/render/view";
 import { recordPaymentAction } from "@/lib/documents/actions";
 import { emptyPaymentFormState } from "@/lib/documents/schema";
 import { parseExpenseFilters } from "@/lib/expenses/filters";
@@ -147,6 +148,13 @@ describe("cross-tenant isolation", () => {
     expect(await getDocumentApi(a.document.id, b.business.id)).toBeNull();
     const documentPage = await listDocumentsApi(b.business.id, { limit: 50, offset: 0 });
     expect(documentPage.data.some((row) => row.id === a.document.id)).toBe(false);
+
+    // The render model behind GET /api/documents/[id]/pdf. Scoped to B's
+    // business it must refuse A's document; unscoped it still resolves (the
+    // public-link and worker callers rely on that), which is exactly why the
+    // authenticated route has to pass the scope.
+    expect(await buildDocumentRenderModel(a.document.id, { businessId: b.business.id })).toBeNull();
+    expect(await buildDocumentRenderModel(a.document.id, { businessId: a.business.id })).not.toBeNull();
 
     // recordPaymentAction against A's document, while signed in as B.
     const paymentForm = new FormData();

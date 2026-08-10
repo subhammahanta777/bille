@@ -9,7 +9,6 @@
  * for the pure gate this pairs with.
  */
 
-import { headers } from "next/headers";
 import { z } from "zod";
 
 import { db } from "@/db/client";
@@ -17,7 +16,7 @@ import { hashPassword } from "@/db/password";
 import { businesses, users } from "@/db/schema";
 import { env } from "@/env";
 import { record as recordAudit } from "@/lib/audit/log";
-import { consumeSignupAttempt } from "@/lib/auth/rate-limit";
+import { consumeSignupAttempt, requesterIp } from "@/lib/auth/rate-limit";
 import { createSession } from "@/lib/auth/session";
 import { queueEmail } from "@/lib/email/queue";
 
@@ -53,12 +52,6 @@ function fieldErrorsFrom(error: z.ZodError): Record<string, string> {
   return errors;
 }
 
-/** Client IP as best the request headers reveal it, for the signup throttle key. */
-async function clientIp(): Promise<string> {
-  const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "unknown";
-}
-
 /**
  * Create a new business plus its owner account. Self-serve signup: this
  * succeeds for any number of businesses, any number of times — the only
@@ -77,7 +70,7 @@ export async function createOwnerAction(
   // email on every attempt (the unique-index violation is the only thing
   // stopping it from succeeding), so keying on the submitted address would
   // let it rotate straight past the throttle.
-  const limit = consumeSignupAttempt(await clientIp());
+  const limit = consumeSignupAttempt(await requesterIp());
   if (!limit.allowed) {
     const minutes = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
     return {

@@ -8,7 +8,6 @@
  * `"use server"` module may not export anything else.
  */
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { z } from "zod";
@@ -16,7 +15,7 @@ import { z } from "zod";
 import { record as recordAudit } from "@/lib/audit/log";
 
 import { loginSchema, safeRedirectTarget, type LoginFormState } from "./login-schema";
-import { clearLoginAttempts, consumeLoginAttempt } from "./rate-limit";
+import { clearLoginAttempts, consumeLoginAttempt, requesterIp } from "./rate-limit";
 import { requireOwner, requireUser } from "./rbac";
 import { createSession, destroySession, destroySessionById, getSession } from "./session";
 import { authenticate } from "./credentials";
@@ -30,16 +29,6 @@ const GENERIC_FAILURE = "That email address and password do not match an account
 
 function text(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value : "";
-}
-
-/** Client IP as best the request headers reveal it, for the throttle key. */
-async function clientIp(): Promise<string> {
-  const h = await headers();
-  return (
-    h.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    h.get("x-real-ip") ||
-    "unknown"
-  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -78,7 +67,7 @@ export async function loginAction(
 
   // Throttle on address *and* source so one noisy network cannot lock out a
   // colleague, and one attacker cannot spray a single address from many IPs.
-  const throttleKey = `${await clientIp()}:${email}`;
+  const throttleKey = `${await requesterIp()}:${email}`;
   const limit = consumeLoginAttempt(throttleKey);
   if (!limit.allowed) {
     const minutes = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
