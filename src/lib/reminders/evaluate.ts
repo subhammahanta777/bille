@@ -31,14 +31,24 @@ import type { ReminderRule, Settings } from "@/db/schema";
 import { listReminderCandidates, type ReminderCandidate } from "./candidates";
 import { reminderAlreadySent, recordReminderSent } from "./log";
 import { renderTemplateString } from "./template";
+import { signPublicLinkToken } from "@/lib/public-links/token";
 
 /** Pure trigger predicate — exported for its own unit test. */
 export function isRuleDue(rule: ReminderRule, diffDays: number): boolean {
   return rule.enabled && diffDays >= rule.offsetDays;
 }
 
+/**
+ * The link a *client* follows from a reminder — so it must be the public,
+ * tokenized `/pay/[token]` page, not `/invoices/[id]`, which is the owner's
+ * own authenticated route. Sending the recipient to the latter lands them on a
+ * login wall for an account they do not have. `signPublicLinkToken` is a pure
+ * signing call (no session, no row written), which is exactly what a background
+ * reminder job can use.
+ */
 function viewUrlFor(documentId: string): string {
-  return `${env.APP_URL.replace(/\/+$/, "")}/invoices/${documentId}`;
+  const token = signPublicLinkToken(documentId, null);
+  return `${env.APP_URL.replace(/\/+$/, "")}/pay/${token}`;
 }
 
 function messageFor(

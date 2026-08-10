@@ -89,6 +89,21 @@ export default async function LandingPage({ searchParams }: PageProps<"/">) {
             Fill in the details, pick a look, and download the PDF. Keep it in a free account when
             you are ready.
           </p>
+
+          {/*
+            The reassurance a stranger typing their business details needs, up
+            where the doubt is — not buried in the auth dialog they reach after
+            already committing. Worded to stay literally true: the draft is not
+            saved to any account until they download, though the live preview
+            does round-trip to the server to render.
+          */}
+          <div className="mt-md flex flex-wrap items-center justify-center gap-x-lg gap-y-xs text-caption text-ink-muted-48">
+            <span>No account needed to start</span>
+            <span aria-hidden="true">·</span>
+            <span>Nothing saved until you download</span>
+            <span aria-hidden="true">·</span>
+            <span>Free tier, no card</span>
+          </div>
         </section>
 
         {/*

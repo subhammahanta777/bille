@@ -15,6 +15,7 @@ import { db } from "@/db/client";
 import { clients, documents, settings } from "@/db/schema";
 import { isAuthorizationError, requirePermission } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
+import { signPublicLinkToken } from "@/lib/public-links/token";
 // `sendEmail`, not `queueEmail` — deliberately. `@/lib/email/queue` contains a
 // (guarded, runtime-safe) `import("bullmq")`, but Next's bundler resolves a
 // dynamic import's module graph at *compile* time regardless of the guard
@@ -195,7 +196,9 @@ export async function sendReminderNowAction(
       dueDate: row.dueDate,
       amountDue,
       daysOverdue: diffDays,
-      viewUrl: `${env.APP_URL.replace(/\/+$/, "")}/invoices/${row.id}`,
+      // The public payable link, not `/invoices/[id]` (the owner's own
+      // authenticated route) — the recipient has no account to log in with.
+      viewUrl: `${env.APP_URL.replace(/\/+$/, "")}/pay/${signPublicLinkToken(row.id, null)}`,
       message,
       paymentInstructions: settingsRow?.paymentInstructions ?? undefined,
       locale,

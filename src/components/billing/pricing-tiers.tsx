@@ -28,9 +28,9 @@ const FREE_FEATURES = [
 ];
 
 const PAID_FEATURES = [
-  "Everything in Free",
-  "Unlimited issued invoices",
-  "Recurring billing and reminders",
+  "Everything in Free, with no monthly limit",
+  "Issue as many invoices as you need",
+  "Cancel anytime — keep all your data",
 ];
 
 export function PricingTiers({ currentPlan, billingLive, signUpHref }: PricingTiersProps) {
