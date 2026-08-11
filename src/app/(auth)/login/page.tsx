@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { Card, TextLink, buttonClasses } from "@/components/ui";
+import { GoogleIcon } from "@/components/google-icon";
 import { googleSsoConfigured } from "@/env";
 import { getSession } from "@/lib/auth";
 import { safeRedirectTarget } from "@/lib/auth/login-schema";
@@ -69,6 +70,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
               href={`/api/auth/google/start?next=${encodeURIComponent(target)}`}
               className={buttonClasses({ variant: "secondary", fullWidth: true })}
             >
+              <GoogleIcon />
               Continue with Google
             </a>
             <p className="my-sm text-center text-caption text-ink-muted-48">or</p>
