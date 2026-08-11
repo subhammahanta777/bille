@@ -71,6 +71,13 @@
       "when": 1786459688290,
       "tag": "0009_naive_reptil",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1786467913308,
+      "tag": "0010_repair_skipped_migrations",
+      "breakpoints": true
     }
   ]
 }
