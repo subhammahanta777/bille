@@ -26,6 +26,7 @@ import { useGuestDraft, type GuestDraftContent } from "@/lib/landing/use-guest-d
 import { AuthGate } from "./auth-gate";
 import { GuestPreview } from "./guest-preview";
 import { LogoUpload } from "./logo-upload";
+import { TemplatePicker } from "./template-picker";
 import { ThemePicker } from "./theme-picker";
 
 /**
@@ -125,6 +126,8 @@ export function InvoiceBuilder({ googleEnabled, todayIso, compactPreview = false
   const [reference, setReference] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [themeKey, setThemeKey] = React.useState(DEFAULT_GUEST_THEME_KEY);
+  const [layoutTemplateKey, setLayoutTemplateKey] =
+    React.useState<GuestDraft["layoutTemplateKey"]>("classic");
   const [logo, setLogo] = React.useState<string | null>(null);
   const [lines, setLines] = React.useState<BuilderLine[]>(() => [{ ...blankLine(), key: "line-0" }]);
 
@@ -152,10 +155,11 @@ export function InvoiceBuilder({ googleEnabled, todayIso, compactPreview = false
       reference,
       notes,
       themeKey,
+      layoutTemplateKey,
       logo,
       lines: lines.map(({ key, ...line }) => line),
     }),
-    [business, client, currency, issueDate, dueDate, reference, notes, themeKey, logo, lines],
+    [business, client, currency, issueDate, dueDate, reference, notes, themeKey, layoutTemplateKey, logo, lines],
   );
 
   const store = useGuestDraft(content);
@@ -223,6 +227,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso, compactPreview = false
     setReference(offered.reference);
     setNotes(offered.notes);
     setThemeKey(offered.themeKey);
+    setLayoutTemplateKey(offered.layoutTemplateKey);
     setLogo(offered.logo);
     setLines(offered.lines.map(mintLine));
     store.acceptResume();
@@ -579,6 +584,11 @@ export function InvoiceBuilder({ googleEnabled, todayIso, compactPreview = false
             <Card>
               <CardHeader title="Look" />
               <div className="mt-md flex flex-col gap-md">
+                <TemplatePicker
+                  value={layoutTemplateKey}
+                  // Always a LAYOUT_TEMPLATES value; narrow it back to the draft enum.
+                  onChange={(v) => setLayoutTemplateKey(v as GuestDraft["layoutTemplateKey"])}
+                />
                 <ThemePicker value={themeKey} onChange={setThemeKey} />
                 <LogoUpload value={logo} onChange={setLogo} />
               </div>

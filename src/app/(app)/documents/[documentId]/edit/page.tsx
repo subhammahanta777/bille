@@ -95,6 +95,7 @@ export default async function EditDocumentPage({
           depositPercent: document.depositPercent ?? "",
           themeId: document.themeId ?? "",
           brandAssetId: document.brandAssetId ?? "",
+          layoutTemplateKey: document.layoutTemplateKey ?? "",
           lines: editorLines,
         }}
         clients={clients}

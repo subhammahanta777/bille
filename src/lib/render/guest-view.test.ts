@@ -79,6 +79,16 @@ describe("buildGuestRenderModel", () => {
     expect(theme.colors.primary).toBe(DEFAULT_RENDER_THEME.colors.primary);
   });
 
+  it("applies the draft's layout without disturbing the preset's colours", () => {
+    // The fixture picks the "ink" preset (primary #1d1d1f). Layout and colour
+    // are independent axes: choosing a layout must not repaint the theme.
+    const { theme } = buildGuestRenderModel(draft({ layoutTemplateKey: "modern" }));
+
+    expect(theme.layoutTemplateKey).toBe("modern");
+    expect(theme.colors.primary).toBe("#1d1d1f");
+    expect(theme.colors.primary).not.toBe(DEFAULT_RENDER_THEME.colors.primary);
+  });
+
   it("omits the logo when the visitor uploaded none", () => {
     expect(buildGuestRenderModel(draft()).view.logo).toBeNull();
   });

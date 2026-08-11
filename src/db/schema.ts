@@ -561,6 +561,8 @@ export const documents = pgTable(
     brandAssetId: uuid("brand_asset_id").references(() => brandAssets.id, {
       onDelete: "set null",
     }),
+    /** Per-document layout override; null means use the theme's own layout. */
+    layoutTemplateKey: text("layout_template_key"),
 
     /**
      * Estimate -> invoice, and credit note -> the invoice it credits. One

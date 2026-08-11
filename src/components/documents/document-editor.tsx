@@ -25,6 +25,7 @@ import {
 } from "@/lib/documents/schema";
 import { DOCUMENT_TYPE_META, addDaysIso, type DocumentType } from "@/lib/documents/types";
 import { zero } from "@/lib/money/money";
+import { LAYOUT_TEMPLATES } from "@/lib/settings/schema";
 
 import { DocumentPreview } from "./document-preview";
 
@@ -90,6 +91,8 @@ export interface DocumentEditorProps {
     themeId: string;
     /** Empty for "use the theme's/account's default" (§5.1.3's precedence). */
     brandAssetId: string;
+    /** Empty for "use the theme's own layout" (R6 precedence). */
+    layoutTemplateKey: string;
     lines: EditorLine[];
   };
   clients: readonly ClientChoice[];
@@ -141,6 +144,7 @@ export function DocumentEditor({
   const [depositPercent, setDepositPercent] = React.useState(initial.depositPercent);
   const [themeId, setThemeId] = React.useState(initial.themeId);
   const [brandAssetId, setBrandAssetId] = React.useState(initial.brandAssetId);
+  const [layoutTemplateKey, setLayoutTemplateKey] = React.useState(initial.layoutTemplateKey);
   const [lines, setLines] = React.useState<EditorLine[]>(
     initial.lines.length > 0 ? initial.lines : [blankLine(defaultTaxRatePercent)],
   );
@@ -211,6 +215,7 @@ export function DocumentEditor({
         depositPercent,
         themeId,
         brandAssetId,
+        layoutTemplateKey,
         lines: lines.map((line) => ({
           productId: line.productId ?? null,
           description: line.description,
@@ -235,6 +240,7 @@ export function DocumentEditor({
       depositPercent,
       themeId,
       brandAssetId,
+      layoutTemplateKey,
       lines,
     ],
   );
@@ -400,6 +406,19 @@ export function DocumentEditor({
                 options={themes.map((theme) => ({ value: theme.id, label: theme.name }))}
               />
             ) : null}
+
+            <Select
+              label="Template"
+              value={layoutTemplateKey}
+              error={errors.layoutTemplateKey}
+              placeholder="Theme's layout"
+              hint="Overrides the theme's layout for this document only."
+              onChange={(event) => setLayoutTemplateKey(event.target.value)}
+              options={LAYOUT_TEMPLATES.map((template) => ({
+                value: template.value,
+                label: template.label,
+              }))}
+            />
 
             {brandAssets.length > 1 ? (
               <Select

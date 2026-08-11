@@ -938,7 +938,9 @@ export interface DocumentSheetProps {
 export function DocumentSheet({ model, mode, options }: DocumentSheetProps) {
   const { view, theme } = model;
   const styles = buildDocumentStyles(theme);
-  const gap = theme.fonts.baseSizePt * 1.4;
+  // Compact template packs the sections closer; classic/modern keep the 1.4 gap
+  // (classic stays byte-identical, so existing documents are untouched).
+  const gap = theme.fonts.baseSizePt * (theme.layoutTemplateKey === "compact" ? 0.9 : 1.4);
 
   return (
     <table

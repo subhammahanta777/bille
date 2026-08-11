@@ -269,6 +269,8 @@ export async function buildDocumentRenderModel(
     branding.asset as BrandAssetRowLike | null,
     options.pageOverrides,
   );
+  // A per-document layout override wins over the theme's own layout (R6).
+  if (document.layoutTemplateKey) theme.layoutTemplateKey = document.layoutTemplateKey;
 
   // Reads placement/width off the already-resolved theme rather than off
   // `branding` directly, so the logo the template positions and the logo this
@@ -371,6 +373,8 @@ export async function buildEditorRenderModel(
     branding.theme as ThemeRowLike | null,
     branding.asset as BrandAssetRowLike | null,
   );
+  // A per-document layout override wins over the theme's own layout (R6).
+  if (input.layoutTemplateKey) theme.layoutTemplateKey = input.layoutTemplateKey;
   const logo = await buildLogo(branding, theme.logo);
 
   return {

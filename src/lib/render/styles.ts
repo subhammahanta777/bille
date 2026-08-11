@@ -83,7 +83,14 @@ export function buildDocumentStyles(theme: RenderTheme): DocumentStyles {
   const tiny = base * 0.78;
   const hairline = `0.75pt solid ${colors.border}`;
 
-  const cellPadding = `${pt(base * 0.45)} ${pt(base * 0.5)}`;
+  // Layout template. `classic` is the untouched default (every existing document
+  // resolves to it, so its branch must stay byte-for-byte identical); `compact`
+  // tightens every padding knob via `density`; `modern` bands the header. Colours
+  // still come only from the theme, so template and theme stay orthogonal.
+  const layout = theme.layoutTemplateKey;
+  const density = layout === "compact" ? 0.62 : 1;
+
+  const cellPadding = `${pt(base * 0.45 * density)} ${pt(base * 0.5 * density)}`;
 
   const bodyText: React.CSSProperties = {
     fontFamily: fonts.body,
@@ -106,10 +113,18 @@ export function buildDocumentStyles(theme: RenderTheme): DocumentStyles {
       width: "100%",
       borderCollapse: "collapse",
     },
-    headerRow: {
-      verticalAlign: "top",
-      paddingBottom: pt(base * 1.2),
-    },
+    headerRow:
+      layout === "modern"
+        ? {
+            verticalAlign: "top",
+            backgroundColor: colors.secondary,
+            padding: `${pt(base * 0.9)} ${pt(base)}`,
+            borderBottom: `2pt solid ${colors.primary}`,
+          }
+        : {
+            verticalAlign: "top",
+            paddingBottom: pt(base * 1.2 * density),
+          },
     logoImage: {
       display: "block",
       width: pt(theme.logo.widthPt),
@@ -158,8 +173,8 @@ export function buildDocumentStyles(theme: RenderTheme): DocumentStyles {
     },
     partyCell: {
       verticalAlign: "top",
-      paddingRight: pt(base),
-      paddingBottom: pt(base),
+      paddingRight: pt(base * density),
+      paddingBottom: pt(base * density),
     },
     partyName: {
       fontFamily: fonts.heading,
