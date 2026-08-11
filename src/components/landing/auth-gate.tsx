@@ -5,6 +5,7 @@ import * as React from "react";
 import { LoginForm } from "@/app/(auth)/login/login-form";
 import { StepForm } from "@/app/(setup)/setup/step-form";
 import { Button, Input, TextButton, buttonClasses } from "@/components/ui";
+import { GoogleIcon } from "@/components/google-icon";
 import { emptyAccountFormState } from "@/lib/accounts/schema";
 import { createOwnerAction } from "@/lib/accounts/setup-actions";
 
@@ -139,6 +140,7 @@ export function AuthGate({
                 href={`/api/auth/google/start?next=${encodeURIComponent(CLAIM_PATH)}`}
                 className={buttonClasses({ variant: "secondary", fullWidth: true, className: "mt-md" })}
               >
+                <GoogleIcon />
                 Continue with Google
               </a>
               <p className="mt-sm text-center text-caption text-ink-muted-48">or</p>
