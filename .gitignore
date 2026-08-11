@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# ...but the example carries no secrets and env.ts tells users to copy it.
+!.env.example
 
 # vercel
 .vercel
