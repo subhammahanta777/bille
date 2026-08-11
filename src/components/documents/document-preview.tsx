@@ -93,16 +93,27 @@ export function DocumentPreview({
 
   return (
     <div className="flex min-w-0 flex-col gap-xs xl:h-full xl:min-h-0">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-sm gap-y-xxs">
-        <span className="text-caption-strong text-ink">Preview</span>
+      {/*
+        One toolbar, read left to right: what this is, whether it is current,
+        then what you can do to it.
 
-        <div className="flex items-baseline gap-sm">
+        Previously "Preview", the status, "Expand" and "Hide" sat as four
+        siblings of equal weight, so nothing said which was the title, which was
+        state, and which were actions. The title now carries the state beside
+        it as a single phrase, and the two controls are grouped apart from it
+        with the destructive-to-your-layout one last.
+      */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-sm gap-y-xxs">
+        <div className="flex items-baseline gap-xs">
+          <span className="text-caption-strong text-ink">Preview</span>
           {open ? (
             <span aria-live="polite" className="text-caption text-ink-muted-48">
-              {stale ? "Updating…" : "Matches the PDF"}
+              · {stale ? "Updating…" : "Matches the PDF"}
             </span>
           ) : null}
+        </div>
 
+        <div className="flex items-baseline gap-sm">
           {/*
             Full size, not bigger: the dialog lays the page out at its true A4
             width, which is the whole point. Beside the form the sheet is scaled
@@ -112,8 +123,8 @@ export function DocumentPreview({
           */}
           {open && html ? <ExpandButton html={html} title={title} /> : null}
 
-          <TextButton className="text-caption" onClick={() => onOpenChange(!open)}>
-            {open ? "Hide" : "Show preview"}
+          <TextButton className="text-caption text-ink-muted-80" onClick={() => onOpenChange(!open)}>
+            {open ? "Hide preview" : "Show preview"}
           </TextButton>
         </div>
       </div>
@@ -144,7 +155,7 @@ function ExpandButton({ html, title }: { html: string; title: string }) {
           dialogRef.current?.showModal();
         }}
       >
-        Expand
+        Open full size
       </TextButton>
 
       {/*
