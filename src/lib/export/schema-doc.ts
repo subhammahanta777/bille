@@ -42,7 +42,7 @@ function datasetSection(dataset: ExportDataset): string {
 /** The whole `SCHEMA.md` document. `generatedAt` is injectable only for tests. */
 export function buildSchemaMarkdown(generatedAt: Date = new Date()): string {
   return [
-    "# Bille data export schema",
+    "# Finvoyce data export schema",
     "",
     `Generated ${generatedAt.toISOString()}.`,
     "",

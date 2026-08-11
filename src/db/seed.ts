@@ -580,7 +580,7 @@ async function seedBrandAsset(
   ownerId: string,
   businessId: string,
 ): Promise<string> {
-  const name = "Bille Default";
+  const name = "Finvoyce Default";
 
   const existing = await tx.query.brandAssets.findFirst({
     where: (b, { eq: matches }) => matches(b.name, name),
@@ -628,7 +628,7 @@ async function seedTheme(
   brandAssetId: string,
   businessId: string,
 ): Promise<string> {
-  const name = "Bille Default";
+  const name = "Finvoyce Default";
   const values = {
     businessId,
     name,

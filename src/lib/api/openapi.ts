@@ -47,7 +47,7 @@ export function buildOpenApiDocument(baseUrl: string): Record<string, unknown> {
   return {
     openapi: "3.1.0",
     info: {
-      title: "Bille API",
+      title: "Finvoyce API",
       version: "1.0.0",
       description:
         "REST API for external systems and online stores to read the client directory and " +

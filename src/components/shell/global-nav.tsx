@@ -43,7 +43,7 @@ export async function GlobalNav() {
               className="size-full object-contain"
             />
           </span>
-          <span className="sr-only">Bille home</span>
+          <span className="sr-only">Finvoyce home</span>
         </Link>
 
         <div className="flex items-center gap-lg">

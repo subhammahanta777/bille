@@ -8,7 +8,7 @@ export default function NotFound() {
       <p className="text-caption text-ink-muted-48">404</p>
       <h1 className="mt-xs font-display text-display-md text-ink">Page not found</h1>
       <p className="mt-xs max-w-[52ch] text-body text-ink-muted-80">
-        That address does not exist in Bille. It may have been a document that was deleted, or a
+        That address does not exist in Finvoyce. It may have been a document that was deleted, or a
         link that was mistyped.
       </p>
 

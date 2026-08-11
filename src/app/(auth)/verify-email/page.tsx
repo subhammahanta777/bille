@@ -35,14 +35,14 @@ export default async function VerifyEmailPage() {
   return (
     <>
       <div className="mb-xl text-center">
-        <h1 className="font-display text-display-md text-ink">Bille</h1>
+        <h1 className="font-display text-display-md text-ink">Finvoyce</h1>
       </div>
 
       <Card padding="lg">
         <h2 className="mb-xxs font-display text-body-strong text-ink">Confirm your email address</h2>
         <p className="mb-md text-body text-ink-muted-80">
           Open the confirmation link for <strong className="text-ink">{session.user.email}</strong> to unlock
-          the rest of Bille.
+          the rest of Finvoyce.
         </p>
         <p className="mb-md text-caption text-ink-muted-80">
           Nothing in your inbox? Check the spam folder first, then send a fresh link below.

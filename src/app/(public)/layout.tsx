@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: { default: "Bille", template: "%s · Bille" },
+  title: { default: "Finvoyce", template: "%s · Finvoyce" },
   // A client-facing document link is never something a search engine should
   // index, and there is no session here for a crawler to accidentally act on.
   robots: { index: false, follow: false },

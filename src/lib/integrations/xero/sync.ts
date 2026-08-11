@@ -1,7 +1,7 @@
 import "server-only";
 
 /**
- * Invoice sync: Bille -> Xero.
+ * Invoice sync: Finvoyce -> Xero.
  *
  * **Idempotent.** Every call re-reads `sync-store.ts` first. A document that
  * already carries a `xeroInvoiceId` is sent through `updateInvoice` against
@@ -50,7 +50,7 @@ function contentHash(document: DocumentDetailJson): string {
   return createHash("sha256").update(material).digest("hex");
 }
 
-/** Finds or creates the Xero contact for a Bille client, caching the mapping. */
+/** Finds or creates the Xero contact for a Finvoyce client, caching the mapping. */
 async function resolveContact(
   businessId: string,
   connection: XeroConnection,

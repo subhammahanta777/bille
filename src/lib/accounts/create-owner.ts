@@ -71,7 +71,7 @@ export async function createOwnerRecord(
   // business, so a business never exists without its default theme.
   await tx.insert(themes).values({
     businessId: business.id,
-    name: "Bille Default",
+    name: "Finvoyce Default",
     description:
       "The house style: Action Blue as the only accent, ink-black text on white, hairline rules, no shadows.",
     scope: "account",

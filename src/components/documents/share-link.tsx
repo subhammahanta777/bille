@@ -10,7 +10,7 @@ import { createPublicLinkAction } from "@/lib/public-links/actions";
  * was built for and, until now, never called from. It mints a stateless,
  * tenant-safe `/pay/[token]` link (no row written, nothing to clean up) that
  * shows the recipient the invoice and lets them pay without an account. That
- * link is also where a business being invoiced first meets Bille, so it is the
+ * link is also where a business being invoiced first meets Finvoyce, so it is the
  * one control on the detail page that closes the growth loop.
  *
  * The action already guards `send_document` and refuses a draft, so this button

@@ -80,7 +80,7 @@ const PUBLIC_PATHS = ["/login", "/"];
  *    shared machine), has to be able to open them. Each is gated by its own
  *    single-use token, checked in `@/lib/invitations` and `@/lib/accounts`.
  *  - `/pay` is the client-facing payment link (`src/app/(public)/pay/[token]`):
- *    the recipient has no Bille account at all, so there is no session to
+ *    the recipient has no Finvoyce account at all, so there is no session to
  *    check here in the first place. It is gated by its own per-document
  *    token, looked up in `@/lib/public-links/payment.ts` — a wrong or
  *    tampered token simply fails to resolve a document, it never falls back
@@ -101,6 +101,14 @@ const SELF_GATED_PATHS = [
   // it to upgrade, and a signed-out visitor to see it before deciding. Neither
   // direction should be redirected, which is exactly what self-gated means.
   "/pricing",
+  // The public compliance pages (Stripe requires reachable URLs). Public, but
+  // listed here so a signed-in owner is not bounced to /dashboard when they
+  // open one, and a signed-out visitor (or Stripe's reviewer) is not sent to
+  // /login. Same reasoning as /pricing above.
+  "/terms",
+  "/privacy",
+  "/refunds",
+  "/support",
   // The social share card. It has no file extension, so the matcher does not
   // exclude it the way it does robots.txt/sitemap.xml — and a crawler fetching
   // it has no session, so without this it would be 307'd to /login and every
@@ -132,7 +140,7 @@ function isSelfGated(pathname: string): boolean {
  */
 function degradedResponse(): NextResponse {
   return new NextResponse(
-    "Bille cannot reach its database, so it cannot verify who you are. No data has been changed. Try again in a moment.",
+    "Finvoyce cannot reach its database, so it cannot verify who you are. No data has been changed. Try again in a moment.",
     {
       status: 503,
       headers: {

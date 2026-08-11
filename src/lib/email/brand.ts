@@ -15,7 +15,7 @@ import type { EmailBrand } from "./types";
 
 export function resolveBrand(settings: Settings | null): EmailBrand {
   return {
-    businessName: settings?.businessName?.trim() || "Bille",
+    businessName: settings?.businessName?.trim() || "Finvoyce",
     appUrl: env.APP_URL.replace(/\/+$/, ""),
     supportEmail: settings?.contactEmail?.trim() || null,
     websiteUrl: settings?.website?.trim() || null,

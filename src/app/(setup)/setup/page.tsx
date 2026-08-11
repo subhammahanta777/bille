@@ -8,7 +8,7 @@ import { resolveSetupGate } from "@/lib/accounts/setup";
 import { OwnerForm } from "./owner-form";
 
 export const metadata: Metadata = {
-  title: "Set up Bille",
+  title: "Set up Finvoyce",
   description: "Create your business.",
 };
 
@@ -52,7 +52,7 @@ export default async function SetupPage() {
 function Header() {
   return (
     <div className="mb-xl text-center">
-      <h1 className="font-display text-display-md text-ink">Welcome to Bille</h1>
+      <h1 className="font-display text-display-md text-ink">Welcome to Finvoyce</h1>
       <p className="mt-xxs text-body text-ink-muted-80">Let&apos;s get your business set up.</p>
     </div>
   );

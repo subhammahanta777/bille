@@ -154,7 +154,7 @@ export function PaymentSettingsForm({ values, flags, canEdit }: PaymentSettingsF
         )}
 
         <p className="text-caption text-ink-muted-48">
-          Bille stores account details so they can be printed on a document. It never stores
+          Finvoyce stores account details so they can be printed on a document. It never stores
           card numbers, gateway credentials or API keys — those belong in the provider&rsquo;s own
           dashboard.
         </p>

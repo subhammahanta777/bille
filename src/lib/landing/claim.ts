@@ -246,7 +246,7 @@ export async function claimGuestDraftAction(draft: unknown): Promise<ClaimResult
       /*
        * The preset becomes a real `themes` row for this business, pointed at by
        * this document alone: `isDefault: false`, so the account's own default
-       * theme — the "Bille Default" row `createOwnerRecord` provisions — keeps
+       * theme — the "Finvoyce Default" row `createOwnerRecord` provisions — keeps
        * governing everything else the account raises.
        */
       const [theme] = await tx

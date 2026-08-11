@@ -47,7 +47,7 @@ export function SubNav() {
           href="/dashboard"
           className="shrink-0 font-display text-tagline text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-focus"
         >
-          Bille
+          Finvoyce
         </Link>
 
         <ul className="hidden min-w-0 flex-1 items-center justify-end gap-md overflow-x-auto lg:flex xl:gap-lg">

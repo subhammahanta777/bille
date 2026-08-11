@@ -5,7 +5,7 @@ import "server-only";
  *
  * What makes a sync **idempotent and resumable**: every document's outcome
  * (its Xero invoice id, when it last synced, its content hash) is durable
- * here, keyed by the Bille document id. Re-running a sync — after a crash, a
+ * here, keyed by the Finvoyce document id. Re-running a sync — after a crash, a
  * network blip, or just calling it twice — re-reads this file first: a
  * document already carrying a `xeroInvoiceId` is *updated* in Xero (same
  * InvoiceID, so Xero treats it as the same record) rather than re-created, and
@@ -31,7 +31,7 @@ export interface XeroDocumentSyncRecord {
 
 interface StoreFile {
   documents: Record<string, XeroDocumentSyncRecord>;
-  /** Bille client id -> Xero ContactID, so a contact is looked up / created once. */
+  /** Finvoyce client id -> Xero ContactID, so a contact is looked up / created once. */
   contacts: Record<string, string>;
 }
 

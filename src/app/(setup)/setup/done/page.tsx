@@ -4,7 +4,7 @@ import { ButtonLink, Card } from "@/components/ui";
 import { requireWizardAccess } from "@/lib/accounts/setup";
 import { isEmailVerified } from "@/lib/accounts/store";
 
-export const metadata: Metadata = { title: "All set — Bille setup" };
+export const metadata: Metadata = { title: "All set — Finvoyce setup" };
 
 export default async function SetupDonePage() {
   const owner = await requireWizardAccess();

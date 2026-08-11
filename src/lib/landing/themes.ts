@@ -31,7 +31,7 @@ export interface GuestThemePreset {
 /**
  * Four presets, not forty. Each one only states what it changes; every other
  * field falls through to `DEFAULT_RENDER_THEME`, which is also what a brand-new
- * business's own "Bille Default" row resolves to.
+ * business's own "Finvoyce Default" row resolves to.
  */
 export const GUEST_THEME_PRESETS: readonly GuestThemePreset[] = [
   {

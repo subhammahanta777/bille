@@ -196,7 +196,7 @@ export async function sendEmail<K extends EmailTemplateName>(
   // Resend is the production transport whenever its API key is present. This
   // check must happen before the no-SMTP mailbox fallback: Render blocks SMTP,
   // so a business intentionally has no SMTP credentials while Resend is fully
-  // able to deliver over HTTPS. Business messages use Bille's verified system
+  // able to deliver over HTTPS. Business messages use Finvoyce's verified system
   // address as From and keep the business address as Reply-To; Resend rejects
   // arbitrary customer domains in From.
   if (env.NODE_ENV === "production" && env.RESEND_API_KEY) {

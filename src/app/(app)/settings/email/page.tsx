@@ -45,7 +45,7 @@ export default async function EmailSettingsPage() {
     <>
       <PageHeader
         title="Email delivery"
-        subtitle="Configure mail sent by this business to clients. Bille account emails use the platform delivery service."
+        subtitle="Configure mail sent by this business to clients. Finvoyce account emails use the platform delivery service."
       />
 
       <div className="mb-lg">
@@ -63,7 +63,7 @@ export default async function EmailSettingsPage() {
               </p>
             ) : hasPlatformDelivery ? (
               <p className="text-body text-ink">
-                Bille HTTPS delivery is active. Client documents and reminders can be transmitted
+                Finvoyce HTTPS delivery is active. Client documents and reminders can be transmitted
                 even when this business has no separate SMTP server.
               </p>
             ) : config.problems.length === 0 ? (
@@ -80,7 +80,7 @@ export default async function EmailSettingsPage() {
             )}
             <p className="text-caption text-ink-muted-48">
               Verification, invitation, and password-reset emails are delivered separately by
-              Bille and do not depend on the business SMTP status above. Signed in as {user.email} ({user.role}).
+              Finvoyce and do not depend on the business SMTP status above. Signed in as {user.email} ({user.role}).
             </p>
           </div>
         </Card>

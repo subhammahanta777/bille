@@ -27,14 +27,14 @@ const inter = Inter({
 export const metadata: Metadata = {
   metadataBase: new URL(env.APP_URL),
   title: {
-    default: "Bille — Make an invoice, free",
-    template: "%s — Bille",
+    default: "Finvoyce — Make an invoice, free",
+    template: "%s — Finvoyce",
   },
   description:
     "Build a professional invoice in your browser, free — no account needed to start. Pick a look, download the PDF, keep it in a free account when you are ready.",
   openGraph: {
     type: "website",
-    siteName: "Bille",
+    siteName: "Finvoyce",
     title: "Make an invoice, free",
     description:
       "Build a professional invoice in your browser and download the PDF — no account needed to start.",
