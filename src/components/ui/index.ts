@@ -5,16 +5,16 @@
 export { cn, type ClassValue } from "./cn";
 export { Slot, type SlotProps } from "./slot";
 
+export { Button, ButtonLink, type ButtonProps, type ButtonLinkProps } from "./button";
+// buttonClasses comes from the non-"use client" module directly, so a server
+// component (e.g. /login's Google button) can call it without tripping the
+// "called a client function from the server" boundary error.
 export {
-  Button,
-  ButtonLink,
   buttonClasses,
-  type ButtonProps,
-  type ButtonLinkProps,
   type ButtonSize,
   type ButtonStyleOptions,
   type ButtonVariant,
-} from "./button";
+} from "./button-classes";
 
 export {
   TextButton,
