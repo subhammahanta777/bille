@@ -20,7 +20,31 @@ const connectionString = (protocols: readonly string[], label: string) =>
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: connectionString(["postgres", "postgresql"], "DATABASE_URL"),
-  REDIS_URL: connectionString(["redis", "rediss"], "REDIS_URL"),
+  /**
+   * **No longer used by this application.** Background work moved off BullMQ
+   * to `/api/cron` + Postgres (see `@/lib/email/queue`), so nothing opens a
+   * Redis connection any more.
+   *
+   * It stays declared, and optional, for exactly one reason:
+   * `@/lib/public-links/token.ts` derives the public-link signing secret from
+   * `DATABASE_URL` + `REDIS_URL` when `PUBLIC_LINK_SECRET` is unset. Dropping
+   * the variable from a deployment that relied on that derivation would change
+   * the secret and **invalidate every live `/pay/<token>` link already sent to
+   * a client**.
+   *
+   * To retire it safely: set `PUBLIC_LINK_SECRET` explicitly first, confirm
+   * links still resolve, and only then remove `REDIS_URL`. Leaving it set is
+   * harmless — nothing connects to it.
+   */
+  REDIS_URL: connectionString(["redis", "rediss"], "REDIS_URL").optional(),
+  /**
+   * Shared secret for `POST /api/cron`, the single scheduled tick that drives
+   * recurring invoice generation, payment reminders and the email outbox
+   * drain. Unset means the route answers 404 and **no background work ever
+   * runs** — generate a long random value (32+ bytes) and point a scheduler at
+   * the route hourly. Minimum 16 characters, enforced at the route.
+   */
+  CRON_SECRET: z.string().optional(),
   /** Absolute origin used to build links in emails and PDFs. */
   APP_URL: z.string().default("http://localhost:3000"),
   /**

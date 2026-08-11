@@ -89,8 +89,11 @@ export function buildDocumentStyles(theme: RenderTheme): DocumentStyles {
   // still come only from the theme, so template and theme stay orthogonal.
   const layout = theme.layoutTemplateKey;
   const density = layout === "compact" ? 0.62 : 1;
+  // `service` breathes a touch more; every other template keeps 1 (× 1 is exact
+  // in IEEE-754, so classic's serialised padding is unchanged).
+  const paddingScale = layout === "service" ? 1.1 : 1;
 
-  const cellPadding = `${pt(base * 0.45 * density)} ${pt(base * 0.5 * density)}`;
+  const cellPadding = `${pt(base * 0.45 * density * paddingScale)} ${pt(base * 0.5 * density * paddingScale)}`;
 
   const bodyText: React.CSSProperties = {
     fontFamily: fonts.body,
@@ -99,7 +102,7 @@ export function buildDocumentStyles(theme: RenderTheme): DocumentStyles {
     color: colors.text,
   };
 
-  return {
+  const styles: DocumentStyles = {
     body: {
       ...bodyText,
       margin: "0",
@@ -370,6 +373,73 @@ export function buildDocumentStyles(theme: RenderTheme): DocumentStyles {
       lineHeight: "0",
     }),
   };
+
+  /*
+   * Gallery templates. classic/modern/compact never enter this switch, so their
+   * bytes stay exactly as built above. Each case mutates a handful of keys on
+   * the freshly-built object (safe — the literal minted new objects this call).
+   * Colours come only from the theme; the one literal allowed is `#ffffff`, for
+   * text sitting on a theme-coloured band.
+   */
+  const white = "#ffffff";
+  switch (layout) {
+    case "vintage": {
+      // Serif ledger: every heading-font use turns serif, gridlines everywhere,
+      // and the whole sheet sits inside a bordered box.
+      const serif = 'Georgia, "Times New Roman", serif';
+      styles.title.fontFamily = serif;
+      styles.titleNumber.fontFamily = serif;
+      styles.partyName.fontFamily = serif;
+      styles.totalsGrandLabel.fontFamily = serif;
+      styles.totalsGrandValue.fontFamily = serif;
+      styles.sheet.border = `2pt solid ${colors.text}`;
+      styles.sheet.padding = pt(base * 1.2);
+      styles.itemsHeadCell.border = `0.75pt solid ${colors.border}`;
+      styles.itemsCell.border = `0.75pt solid ${colors.border}`;
+      styles.headerRow.borderBottom = `2pt solid ${colors.text}`;
+      break;
+    }
+    case "genz": {
+      // Full-width brand band with white title, bold and larger, rounder chrome.
+      styles.headerRow.backgroundColor = colors.primary;
+      styles.headerRow.padding = `${pt(base * 1.1)} ${pt(base)}`;
+      styles.headerRow.paddingBottom = pt(base * 1.1);
+      styles.title.color = white;
+      styles.title.fontWeight = 700;
+      styles.title.fontSize = pt(fonts.headingSizePt * 1.15);
+      styles.titleNumber.color = white;
+      styles.stamp.borderRadius = pt(base);
+      styles.panel.borderRadius = pt(base);
+      break;
+    }
+    case "legend": {
+      // Heavy uppercase header and a bold, brand-filled grand total.
+      styles.title.fontSize = pt(fonts.headingSizePt * 1.25);
+      styles.title.fontWeight = 700;
+      styles.title.letterSpacing = pt(fonts.headingSizePt * -0.03);
+      styles.title.textTransform = "uppercase";
+      styles.headerRow.borderBottom = `3pt solid ${colors.primary}`;
+      styles.totalsGrandLabel.fontSize = pt(base * 1.2);
+      styles.totalsGrandLabel.backgroundColor = colors.primary;
+      styles.totalsGrandLabel.color = white;
+      styles.totalsGrandValue.fontSize = pt(base * 1.5);
+      styles.totalsGrandValue.backgroundColor = colors.primary;
+      styles.totalsGrandValue.color = white;
+      break;
+    }
+    case "service": {
+      // Minimal: quiet header cells, hairlines only, a little more room
+      // (extra cellPadding already applied via `paddingScale`).
+      styles.itemsHeadCell.backgroundColor = "transparent";
+      styles.itemsHeadCell.color = colors.mutedText;
+      styles.itemsHeadCell.borderBottom = hairline;
+      break;
+    }
+    default:
+      break;
+  }
+
+  return styles;
 }
 
 /**

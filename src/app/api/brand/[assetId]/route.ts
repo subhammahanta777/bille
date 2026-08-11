@@ -28,6 +28,16 @@
  * `Content-Type` is the *sniffed* type recorded at upload time, plus
  * `nosniff`, and caching is private — a shared cache must never hold a logo
  * that was since replaced or removed.
+ *
+ * Caching is revalidated, never `immutable`. The URL carries the *row* id, and
+ * `replaceBrandAssetAction` swaps the bytes behind an existing row without
+ * changing it, so the content at a given URL is not stable and `immutable`
+ * would pin a replaced logo in the visitor's browser for as long as it was
+ * cached, with no way to bust it. `max-age=0, must-revalidate` plus an `ETag`
+ * gets the win that actually mattered — a matching `If-None-Match` returns 304
+ * before `readBrandFile` is called, so the R2 GetObject (a billed Class B op,
+ * previously paid on *every* page view of a logo) is skipped entirely — while
+ * a replace is still picked up on the very next request.
  */
 
 import { getCurrentUser, isResourceNotFoundError, assertOwnedByCurrentBusiness } from "@/lib/auth";
@@ -61,7 +71,7 @@ function notFound(): Response {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: RouteContext<"/api/brand/[assetId]">,
 ): Promise<Response> {
   const user = await getCurrentUser();
@@ -80,6 +90,26 @@ export async function GET(
     throw error;
   }
 
+  /*
+   * Only now — after the session and tenant checks — may the caller learn
+   * anything about this asset. A 304 is as much of a "this exists" as a 200, so
+   * the comparison sits below `assertOwnedByCurrentBusiness`, never above it.
+   *
+   * `checksum` is written by every path that creates or replaces a row
+   * (`brand/actions.ts` upload and replace, `landing/claim.ts`, `db/seed.ts`)
+   * but the column is nullable, so `updatedAt` stands in rather than emitting
+   * an empty `ETag` that would match every other checksum-less row.
+   */
+  const etag = `"${asset.checksum ?? asset.updatedAt.getTime()}"`;
+  const cacheHeaders = {
+    etag,
+    "cache-control": "private, max-age=0, must-revalidate",
+  };
+
+  if (request.headers.get("if-none-match") === etag) {
+    return new Response(null, { status: 304, headers: cacheHeaders });
+  }
+
   const bytes = await readBrandFile(asset.storagePath);
   if (!bytes) {
     // The row survived its file — a restored database, a half-copied backup.
@@ -94,7 +124,7 @@ export async function GET(
       "content-length": String(bytes.byteLength),
       "content-disposition": `inline; filename="${asset.originalFilename.replace(/[\r\n"]/g, "")}"`,
       "x-content-type-options": "nosniff",
-      "cache-control": "private, no-store, max-age=0",
+      ...cacheHeaders,
       "referrer-policy": "no-referrer",
     },
   });

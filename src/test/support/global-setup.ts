@@ -3,9 +3,13 @@
  *
  * Provisions a disposable database — drop it if a previous crashed run left
  * one behind, create it fresh, run the real Drizzle migrations against it —
- * and confirms Redis is actually reachable, since the suite's whole premise is
- * "real services, not mocks". Everything is torn down in the returned
- * teardown function, which vitest calls after the whole run finishes.
+ * Everything is torn down in the returned teardown function, which vitest
+ * calls after the whole run finishes.
+ *
+ * Redis used to be provisioned and PINGed here too. Nothing in the
+ * application connects to Redis any more — background work moved to
+ * `/api/cron` plus Postgres — so requiring a live Redis to run the suite
+ * would only be a barrier to entry that proves nothing.
  *
  * This file (and only this file) is allowed to touch `maintenanceDatabaseUrl`
  * — the developer's own database — and only ever to run `CREATE DATABASE` /
@@ -18,10 +22,7 @@ import {
   integrationDatabaseName,
   integrationDatabaseUrl,
   maintenanceDatabaseUrl,
-  redisUrl,
 } from "./env";
-
-import { connect } from "node:net";
 
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -78,36 +79,7 @@ async function runMigrations(): Promise<void> {
   }
 }
 
-/** Raw TCP PING — no client library, since none in this project's dependency
- * set can actually resolve `ioredis` (see `src/test/README.md`). This is
- * enough to fail loudly, before a single test runs, if Redis is not up. */
-async function pingRedis(): Promise<void> {
-  const { hostname, port } = new URL(redisUrl);
-
-  await new Promise<void>((resolve, reject) => {
-    const socket = connect({ host: hostname, port: Number(port) || 6379 }, () => {
-      socket.write("PING\r\n");
-    });
-    const timer = setTimeout(() => {
-      socket.destroy();
-      reject(new Error(`Redis at ${redisUrl} did not respond to PING within 3s.`));
-    }, 3000);
-
-    socket.on("data", (chunk) => {
-      clearTimeout(timer);
-      socket.end();
-      if (chunk.toString("utf8").includes("PONG")) resolve();
-      else reject(new Error(`Redis at ${redisUrl} replied unexpectedly: ${chunk.toString("utf8")}`));
-    });
-    socket.on("error", (error) => {
-      clearTimeout(timer);
-      reject(new Error(`Could not reach Redis at ${redisUrl}: ${error.message}`));
-    });
-  });
-}
-
 export default async function setup(): Promise<() => Promise<void>> {
-  await pingRedis();
   await dropAndCreateDatabase();
   await runMigrations();
 

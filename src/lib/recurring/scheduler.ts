@@ -42,48 +42,50 @@
  * of a race to avoid. That is a schema change and this build may not add
  * migrations; see `schemaChangesNeeded` in the final report.
  *
- * ## Why this needed `instrumentation.ts` (now resolved)
+ * ## What calls this
  *
- * `./actions.ts` opens with `import "server-only"` transitively (via
- * `@/lib/auth`), which throws unconditionally unless the module graph is
- * resolved under Next's `react-server` package-export condition — a bare
- * `tsx`/`node` process never sets that condition, so this file must run
- * inside the Next server process itself. The repo root's `instrumentation.ts`
- * now does exactly that: it calls `startRecurringWorker()` (and
- * `startEmailWorker()`) from `register()`, Next's documented once-at-boot
- * hook, gated to `process.env.NEXT_RUNTIME === "nodejs"`, so this whole
- * module tree loads under the same process/condition as the Next server.
+ * `POST /api/cron` — an external scheduler (Render Cron Job, or any timer that
+ * can make an authenticated HTTP request) hitting a route inside the running
+ * Next server.
  *
- * The second half of the old blocker — `requirePermission()` needing an
- * *active HTTP request* for `cookies()`, which a queue tick never has — is
- * why `runDueGeneration()` below calls `generateDueInvoicesForBusinessId()`
- * (`./actions.ts`), not the session-scoped `generateDueInvoices()`. The
- * explicit-business-id path takes no session at all, so there is no request
- * store to be missing.
+ * This used to be a BullMQ repeatable job driving a resident worker started
+ * from `instrumentation.ts`. Two things killed that design, and both are worth
+ * remembering before anyone reintroduces it:
+ *
+ *  1. **The host sleeps.** Render's free plan stops the container after ~15
+ *     minutes without traffic. A resident worker is only resident while
+ *     someone is already using the app, so the 07:00 tick largely never fired
+ *     — and BullMQ does not backfill a repeat it slept through.
+ *  2. **The Redis was metered.** Upstash bills per command. BullMQ's idle
+ *     blocking poll and its 30-second stalled-job check spent the entire
+ *     monthly allowance without processing a job.
+ *
+ * An external cron hit fixes both: it wakes the container *and* it costs
+ * nothing to wait.
+ *
+ * `runDueGeneration()` below still calls `generateDueInvoicesForBusinessId()`
+ * (`./actions.ts`) rather than the session-scoped `generateDueInvoices()`,
+ * because the explicit-business-id path takes no session — there is no
+ * `cookies()` request store for a cron tick to be missing.
  *
  * Every function below is unit-tested at the one seam that does not need a
  * database — the lock-guard control flow (`withAdvisoryLock`), exercised
  * with an injected fake lock so the double-fire case is covered without a
- * database. Anything that touches Postgres, BullMQ or the render/email
- * pipeline is loaded with a dynamic `import()` inside the function that needs
- * it (the same idiom `src/lib/email/queue.ts` already uses for the optional
- * `ioredis` peer dependency), so this module stays importable — and its pure
- * pieces testable — in a plain Node/vitest process that never touches
- * `server-only`.
+ * database. Anything that touches Postgres or the render/email pipeline is
+ * loaded with a dynamic `import()` inside the function that needs it, so this
+ * module stays importable — and its pure pieces testable — in a plain
+ * Node/vitest process that never touches `server-only`.
  *
  * ## Multi-tenant fix
  *
  * `generateDueInvoices()` (the session-scoped "run now" path) still scopes to
  * one business per call, matching the "every read/write is scoped to the
- * current business" rule the rest of this codebase follows. The worker tick
- * does not call that function: `runDueGeneration()` loops every row in
- * `businesses` (same shape as `@/lib/reminders/queue.ts`'s
- * `startReminderScheduler()`) and calls `generateDueInvoicesForBusinessId()`
- * once per business, inside the same advisory-lock-guarded task, so one tick
- * generates for every tenant, not just one.
+ * current business" rule the rest of this codebase follows. The cron tick does
+ * not call that function: `runDueGeneration()` loops every row in `businesses`
+ * and calls `generateDueInvoicesForBusinessId()` once per business, inside the
+ * same advisory-lock-guarded task, so one tick generates for every tenant, not
+ * just one.
  */
-
-import { hoursToMilliseconds } from "date-fns";
 
 import { businesses, clients, documents, recurringInvoices } from "@/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
@@ -92,12 +94,6 @@ import { documentTypeLabel } from "@/lib/clients/format";
 
 import type { GenerationResult } from "./actions";
 import type { DocumentDeliveryData, EmailAttachment } from "@/lib/email/types";
-
-export const RECURRING_QUEUE_NAME = "recurring-invoices";
-export const RECURRING_JOB_NAME = "generate-due-invoices";
-
-/** How often the repeatable job checks for due definitions. */
-export const POLL_INTERVAL_MS = hoursToMilliseconds(1);
 
 /**
  * Fixed key for the batch-level advisory lock. Arbitrary but stable — it must
@@ -292,82 +288,5 @@ async function autoSendGenerated(documentIds: string[]): Promise<void> {
       entityType: "documents",
       entityId: row.id,
     });
-  }
-}
-
-/* -------------------------------------------------------------------------- */
-/* Repeatable job registration                                               */
-/* -------------------------------------------------------------------------- */
-
-/** Minimal shape used from the dynamically-imported `bullmq` module. */
-interface BullmqQueueLike {
-  add(
-    name: string,
-    data: Record<string, never>,
-    opts: Record<string, unknown>,
-  ): Promise<{ id?: string }>;
-  waitUntilReady(): Promise<unknown>;
-  close(): Promise<void>;
-}
-
-let cachedQueue: BullmqQueueLike | null = null;
-let importFailed = false;
-
-/**
- * The queue, constructed on first use and cached — same shape as
- * `src/lib/email/queue.ts`'s `getEmailQueue()`, including the "never throws,
- * null means unavailable" contract.
- */
-export async function getRecurringQueue(): Promise<BullmqQueueLike | null> {
-  if (cachedQueue) return cachedQueue;
-  if (importFailed) return null;
-
-  try {
-    const { env } = await import("@/env");
-    const bullmq = await import("bullmq");
-    const queue = new bullmq.Queue(RECURRING_QUEUE_NAME, {
-      connection: { url: env.REDIS_URL, maxRetriesPerRequest: null },
-    }) as unknown as BullmqQueueLike;
-    await queue.waitUntilReady();
-    cachedQueue = queue;
-    return queue;
-  } catch (error) {
-    importFailed = true;
-    console.error(
-      "Recurring-invoice queue unavailable — the repeatable generation job was not registered.",
-      error,
-    );
-    return null;
-  }
-}
-
-/**
- * Registers the repeatable job that drives §4.3's automatic generation.
- * Idempotent: BullMQ keys a repeatable job by its name + repeat options, so
- * calling this again with the same `POLL_INTERVAL_MS` (e.g. on every worker
- * boot) updates nothing and creates no duplicate — it is safe to call from
- * every process that starts the worker.
- */
-export async function scheduleRecurringGeneration(): Promise<void> {
-  const queue = await getRecurringQueue();
-  if (!queue) return;
-
-  await queue.add(
-    RECURRING_JOB_NAME,
-    {},
-    {
-      jobId: RECURRING_JOB_NAME,
-      repeat: { every: POLL_INTERVAL_MS },
-      removeOnComplete: { age: 60 * 60 * 24 },
-      removeOnFail: { age: 60 * 60 * 24 * 7 },
-    },
-  );
-}
-
-/** Closes the cached connection. For the worker process, on shutdown. */
-export async function closeRecurringQueue(): Promise<void> {
-  if (cachedQueue) {
-    await cachedQueue.close();
-    cachedQueue = null;
   }
 }
