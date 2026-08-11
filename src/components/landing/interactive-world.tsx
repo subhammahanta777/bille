@@ -10,7 +10,7 @@ type WorldVariant = "aura" | "rose" | "bloom" | "halo";
 type Point = [name: string, value: string, latitude: number, longitude: number, bar: number];
 
 const DATA: Record<WorldVariant, { total: string; label: string; points: Point[] }> = {
-  aura: { total: "£48.9k", label: "open across 7 markets", points: [["London", "£12.4k", 51.5, -.1, 86], ["New York", "£9.8k", 40.7, -74, 68], ["Mumbai", "£7.2k", 19.1, 72.9, 52], ["Singapore", "£5.4k", 1.35, 103.8, 39]] },
+  aura: { total: "$48.9k", label: "open across 7 markets", points: [["London", "$12.4k", 51.5, -.1, 86], ["New York", "$9.8k", 40.7, -74, 68], ["Mumbai", "$7.2k", 19.1, 72.9, 52], ["Singapore", "$5.4k", 1.35, 103.8, 39]] },
   rose: { total: "18", label: "invoices moving", points: [["London", "7 paid", 51.5, -.1, 82], ["Berlin", "4 paid", 52.5, 13.4, 64], ["Toronto", "3 due", 43.7, -79.4, 45], ["Sydney", "2 due", -33.9, 151.2, 29]] },
   bloom: { total: "£28.6k", label: "settled this month", points: [["UK", "£14.2k", 54, -2, 90], ["Europe", "£8.4k", 50, 12, 62], ["US", "£4.1k", 39, -98, 43], ["APAC", "£1.9k", 8, 108, 24]] },
   halo: { total: "96%", label: "on-time collection", points: [["UK", "98%", 54, -2, 94], ["Europe", "96%", 50, 12, 74], ["APAC", "94%", 8, 108, 60], ["US", "91%", 39, -98, 36]] },

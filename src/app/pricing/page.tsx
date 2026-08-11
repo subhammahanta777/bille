@@ -63,7 +63,7 @@ export default async function PricingPage() {
         </div>
 
         <p className="mt-xl text-center text-caption text-ink-muted-48">
-          Prices in the currency shown. Cancel anytime — your data stays yours.
+          Plans are billed in US dollars. The currency on your invoices is a separate setting. Cancel anytime — your data stays yours.
         </p>
       </main>
 

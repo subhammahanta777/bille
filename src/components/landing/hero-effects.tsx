@@ -71,13 +71,13 @@ export function PaperLighting() {
         <p><span>Invoice no.</span><strong>FV-2048</strong><small>Due 28 Aug 2026</small></p>
       </div>
       <div className={styles.paperLines}>
-        <p><span>Strategy &amp; design</span><b>£4,800</b></p>
-        <p><span>Product direction</span><b>£2,200</b></p>
-        <p><span>VAT · 20%</span><b>£1,400</b></p>
+        <p><span>Strategy &amp; design</span><b>$4,800</b></p>
+        <p><span>Product direction</span><b>$2,200</b></p>
+        <p><span>Tax · 20%</span><b>$1,400</b></p>
       </div>
       <footer className={styles.paperTotal}>
         <span>Amount due</span>
-        <strong>£8,400</strong>
+        <strong>$8,400</strong>
       </footer>
       <span className={styles.paperStatus}>READY TO SEND</span>
     </article>
