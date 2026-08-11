@@ -88,8 +88,30 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             ) : null}
 
             <div className="grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-4">
-              <StatTile label="Revenue, net of tax" value={row.revenueNet} emphasis />
-              <StatTile label="Expenses, net of tax" value={row.expensesNet} />
+              {/*
+                The two figures that come from a list of rows link to it. A
+                summary the reader cannot open is a dead end — they either
+                believe the number or they do not, and the page offers no way
+                to check.
+
+                "Net position" and "Tax balance" are derived from both lists at
+                once, so there is no single ledger to send anyone to; they stay
+                plain rather than pointing somewhere that only explains half the
+                figure.
+              */}
+              <StatTile
+                label="Revenue, net of tax"
+                value={row.revenueNet}
+                emphasis
+                href="/invoices?filter=paid"
+                hrefLabel="See the invoices behind this"
+              />
+              <StatTile
+                label="Expenses, net of tax"
+                value={row.expensesNet}
+                href="/expenses"
+                hrefLabel="See the expenses behind this"
+              />
               <StatTile
                 label="Net position"
                 value={row.net}
