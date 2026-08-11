@@ -27,7 +27,7 @@ const PAGE_WIDTH_PX = 794;
 const PAGE_HEIGHT_PX = 1123;
 
 /** Long enough that a burst of typing is one request, short enough to feel live. */
-const DEBOUNCE_MS = 400;
+const DEBOUNCE_MS = 150;
 
 /** How long to wait out a 429 before trying again on the visitor's behalf. */
 const BUSY_RETRY_MS = 4000;
@@ -96,7 +96,6 @@ export function GuestPreview({ draft, title, compact = false }: GuestPreviewProp
     // `attempt` is not read in the body — it is the retry below asking for
     // another run with the same payload, which is the only way to re-fire an
     // effect whose real input has not changed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payload, attempt]);
 
   /*
@@ -130,7 +129,7 @@ export function GuestPreview({ draft, title, compact = false }: GuestPreviewProp
   const html = rendered?.html ?? null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-xs xl:sticky xl:top-lg">
+    <div className="flex min-w-0 flex-col gap-xs xl:h-full xl:min-h-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-sm gap-y-xxs">
         <span className="text-caption-strong text-ink">Preview</span>
         <div className="flex items-baseline gap-sm">
@@ -218,10 +217,13 @@ function Sheet({ html, title, compact = false }: { html: string | null; title: s
   React.useEffect(() => {
     const measure = () => {
       const width = frameRef.current?.clientWidth ?? 0;
+      const height = frameRef.current?.clientHeight ?? 0;
       // Never past 1.0: the sheet is the PDF, and rendering it larger than it
       // prints is a quiet lie about the file. A wide column caps at real size;
       // Expand is where you go for more.
-      if (width > 0) setScale(Math.min(width / PAGE_WIDTH_PX, 1));
+      if (width > 0 && height > 0) {
+        setScale(Math.min(width / PAGE_WIDTH_PX, height / PAGE_HEIGHT_PX, 1));
+      }
     };
 
     measure();
@@ -237,36 +239,35 @@ function Sheet({ html, title, compact = false }: { html: string | null; title: s
   }, []);
 
   return (
-    // A scrolling viewport, not a reserved A4 box. `height: PAGE_HEIGHT * scale`
-    // stood a full page in the layout however little was on it — the "blank
-    // parchment under the invoice". Capping to the viewport and scrolling the
-    // overflow means a one-line invoice takes one line's worth of attention and
-    // a long one still fits, without measuring a sandboxed frame we cannot read.
     <div
       ref={frameRef}
-      className="overflow-auto rounded-sm border border-hairline bg-canvas-parchment"
-      style={{
-        height: Math.min(PAGE_HEIGHT_PX * scale, PAGE_HEIGHT_PX),
-        maxHeight: compact ? "min(680px, 72dvh)" : "calc(100dvh - 9rem)",
-      }}
+      className={`relative flex items-start justify-center overflow-hidden rounded-sm border border-hairline bg-canvas-parchment ${compact ? "h-[min(680px,72dvh)] xl:h-full" : "h-[calc(100dvh-9rem)]"}`}
     >
       {html === null ? (
         <p className="p-md text-caption text-ink-muted-48">
           Fill in the lines and the invoice appears here.
         </p>
       ) : (
-        <iframe
-          title={title}
-          srcDoc={html}
-          sandbox=""
+        <div
+          className="relative shrink-0"
           style={{
-            width: PAGE_WIDTH_PX,
-            height: PAGE_HEIGHT_PX,
-            transform: `scale(${scale})`,
-            transformOrigin: "top left",
-            border: 0,
+            width: PAGE_WIDTH_PX * scale,
+            height: PAGE_HEIGHT_PX * scale,
           }}
-        />
+        >
+          <iframe
+            title={title}
+            srcDoc={html}
+            sandbox=""
+            className="absolute left-0 top-0 border-0"
+            style={{
+              width: PAGE_WIDTH_PX,
+              height: PAGE_HEIGHT_PX,
+              transform: `scale(${scale})`,
+              transformOrigin: "top left",
+            }}
+          />
+        </div>
       )}
     </div>
   );

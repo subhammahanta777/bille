@@ -25,7 +25,7 @@ const PAGE_WIDTH_PX = 794;
 const PAGE_HEIGHT_PX = 1123;
 
 /** Long enough that a burst of typing is one request, short enough to feel live. */
-const DEBOUNCE_MS = 400;
+const DEBOUNCE_MS = 150;
 
 export interface DocumentPreviewProps {
   /** The editor's `payload` JSON — the same string the form submits. */
@@ -92,7 +92,7 @@ export function DocumentPreview({
   const html = rendered?.html ?? null;
 
   return (
-    <div className="flex flex-col gap-xs xl:sticky xl:top-lg">
+    <div className="flex min-w-0 flex-col gap-xs xl:h-full xl:min-h-0">
       <div className="flex flex-wrap items-baseline justify-between gap-x-sm gap-y-xxs">
         <span className="text-caption-strong text-ink">Preview</span>
 
@@ -205,9 +205,12 @@ function Sheet({ html, title }: { html: string | null; title: string }) {
   React.useEffect(() => {
     const measure = () => {
       const width = frameRef.current?.clientWidth ?? 0;
+      const height = frameRef.current?.clientHeight ?? 0;
       // Never past 1.0 — the sheet is the PDF, and rendering it larger than it
       // prints misrepresents the file. Expand is where a wide screen goes for more.
-      if (width > 0) setScale(Math.min(width / PAGE_WIDTH_PX, 1));
+      if (width > 0 && height > 0) {
+        setScale(Math.min(width / PAGE_WIDTH_PX, height / PAGE_HEIGHT_PX, 1));
+      }
     };
 
     measure();
@@ -223,30 +226,35 @@ function Sheet({ html, title }: { html: string | null; title: string }) {
   }, []);
 
   return (
-    // A scrolling viewport capped to the screen, not a reserved full-A4 box:
-    // a short document no longer stands a whole blank page in the layout.
     <div
       ref={frameRef}
-      className="overflow-auto rounded-sm border border-hairline bg-canvas-parchment"
-      style={{ height: PAGE_HEIGHT_PX * scale, maxHeight: "calc(100dvh - 9rem)" }}
+      className="relative flex h-[calc(100dvh-9rem)] items-start justify-center overflow-hidden rounded-sm border border-hairline bg-canvas-parchment xl:h-full"
     >
       {html === null ? (
         <p className="p-md text-caption text-ink-muted-48">
           Fill in the lines and the document appears here.
         </p>
       ) : (
-        <iframe
-          title={title}
-          srcDoc={html}
-          sandbox=""
+        <div
+          className="relative shrink-0"
           style={{
-            width: PAGE_WIDTH_PX,
-            height: PAGE_HEIGHT_PX,
-            transform: `scale(${scale})`,
-            transformOrigin: "top left",
-            border: 0,
+            width: PAGE_WIDTH_PX * scale,
+            height: PAGE_HEIGHT_PX * scale,
           }}
-        />
+        >
+          <iframe
+            title={title}
+            srcDoc={html}
+            sandbox=""
+            className="absolute left-0 top-0 border-0"
+            style={{
+              width: PAGE_WIDTH_PX,
+              height: PAGE_HEIGHT_PX,
+              transform: `scale(${scale})`,
+              transformOrigin: "top left",
+            }}
+          />
+        </div>
       )}
     </div>
   );
