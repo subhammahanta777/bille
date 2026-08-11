@@ -126,6 +126,17 @@ export const guestDraftSchema = z.object({
   claimId: z.string().uuid(),
   /** Epoch ms of the last edit. Drives the stale-draft prompt. */
   savedAt: z.number().int().nonnegative(),
+  /**
+   * Which browsing session built this. Compared against `sessionStorage` before
+   * the draft is ever offered to a signed-in account — see
+   * {@link isOwnSessionDraft}.
+   *
+   * Optional so a draft written before this field existed still parses. Such a
+   * draft has no token, which {@link isOwnSessionDraft} treats as "not mine":
+   * the absent case fails closed, which is the only safe direction for a
+   * question about whose data this is.
+   */
+  sessionToken: z.string().min(1).max(64).optional(),
 
   business: guestBusinessSchema,
   client: guestClientSchema,
@@ -167,4 +178,74 @@ export function parseGuestDraft(value: unknown): GuestDraft | null {
 /** True when the draft is old enough that it may belong to a previous visitor. */
 export function isStaleDraft(draft: GuestDraft, now: number = Date.now()): boolean {
   return now - draft.savedAt > GUEST_DRAFT_MAX_AGE_MS;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Whose draft is this?                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Where the per-session token lives. `sessionStorage`, not `localStorage`, is
+ * the whole mechanism: it is scoped to one tab and cleared when that tab's
+ * session ends, which is the closest thing a browser offers to "the same person
+ * is still here".
+ */
+export const GUEST_DRAFT_SESSION_KEY = "finvoyce.guest-draft.session";
+
+/**
+ * The token for this browsing session, minted on first use.
+ *
+ * Not a secret and not an identity — nothing is authorised by it. It answers
+ * exactly one question: was this draft written by the session that is asking
+ * for it back?
+ */
+export function currentSessionToken(): string | null {
+  try {
+    const existing = window.sessionStorage.getItem(GUEST_DRAFT_SESSION_KEY);
+    if (existing) return existing;
+    const minted = crypto.randomUUID();
+    window.sessionStorage.setItem(GUEST_DRAFT_SESSION_KEY, minted);
+    return minted;
+  } catch {
+    // A browser refusing storage cannot prove ownership, so nothing will be
+    // offered. Losing a resume prompt is the right cost for that.
+    return null;
+  }
+}
+
+/**
+ * Whether this draft belongs to the session asking for it.
+ *
+ * The guard exists because `localStorage` outlives its author. A visitor could
+ * build an invoice anonymously — their business name, their client's name and
+ * address — and the next person to sign in on that machine was shown it, and
+ * could open it. The draft carried no notion of who made it, so the dashboard
+ * offered whatever it found.
+ *
+ * A token that is absent, unreadable, or from a different session all answer
+ * the same way: not yours. Every uncertain case fails closed.
+ */
+export function isOwnSessionDraft(draft: GuestDraft): boolean {
+  if (!draft.sessionToken) return false;
+  try {
+    return window.sessionStorage.getItem(GUEST_DRAFT_SESSION_KEY) === draft.sessionToken;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Drops the anonymous draft and this session's token.
+ *
+ * Called when the account changes — signing out is the case that matters, since
+ * `sessionStorage` survives it and would otherwise hand the outgoing person's
+ * draft to whoever signs in next in the same tab.
+ */
+export function forgetGuestDraft(): void {
+  try {
+    window.localStorage.removeItem(GUEST_DRAFT_STORAGE_KEY);
+    window.sessionStorage.removeItem(GUEST_DRAFT_SESSION_KEY);
+  } catch {
+    // Nothing readable is nothing to forget.
+  }
 }

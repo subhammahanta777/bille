@@ -3,7 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 
-import { GUEST_DRAFT_STORAGE_KEY, isStaleDraft, parseGuestDraft } from "@/lib/landing/draft";
+import {
+  GUEST_DRAFT_STORAGE_KEY,
+  isOwnSessionDraft,
+  isStaleDraft,
+  parseGuestDraft,
+} from "@/lib/landing/draft";
 
 /**
  * The route back to an invoice someone built but never claimed.
@@ -40,9 +45,15 @@ function readSnapshot(): boolean {
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     const draft = raw ? parseGuestDraft(JSON.parse(raw)) : null;
-    // A stale draft is not offered — same rule the builder uses. It belongs to
-    // a session old enough that it may not be this person's at all.
-    const live = draft && !isStaleDraft(draft) ? draft : null;
+    // Two gates, and the second is the one that matters. Stale drafts were
+    // already refused on age. But `localStorage` outlives its author: an
+    // anonymous visitor could build an invoice — their business, their client's
+    // name and address — and the next person to sign in on this machine was
+    // shown it and could open it. A draft is only offered to the browsing
+    // session that wrote it; anything else, including a draft written before
+    // tokens existed, is treated as someone else's.
+    const own = draft && isOwnSessionDraft(draft) ? draft : null;
+    const live = own && !isStaleDraft(own) ? own : null;
     cachedHasDraft = live !== null;
     cachedDraftName = live?.client.companyName.trim() || null;
   }
