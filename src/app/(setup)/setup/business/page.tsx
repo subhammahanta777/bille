@@ -6,7 +6,7 @@ import { requireWizardAccess } from "@/lib/accounts/setup";
 import { StepShell } from "../step-shell";
 import { BusinessForm } from "./business-form";
 
-export const metadata: Metadata = { title: "Business details — Finvoyce setup" };
+export const metadata: Metadata = { title: "Business details · Setup" };
 
 export default async function SetupBusinessPage() {
   await requireWizardAccess();

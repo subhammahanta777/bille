@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { ClaimRunner } from "./claim-runner";
 
 export const metadata: Metadata = {
-  title: "Finishing your invoice — Finvoyce",
+  title: "Finishing your invoice",
   description: "Saving the invoice you built and handing you the PDF.",
 };
 

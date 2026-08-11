@@ -8,7 +8,7 @@ import { resolveSetupGate } from "@/lib/accounts/setup";
 import { OwnerForm } from "./owner-form";
 
 export const metadata: Metadata = {
-  title: "Set up Finvoyce",
+  title: "Set up",
   description: "Create your business.",
 };
 

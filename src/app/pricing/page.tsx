@@ -10,7 +10,7 @@ import { businesses } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 export const metadata: Metadata = {
-  title: "Pricing — Finvoyce",
+  title: "Pricing",
   description: "Free for one invoice a month. $1 a month for unlimited. No trial, no card to start.",
 };
 
