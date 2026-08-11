@@ -127,13 +127,67 @@ export function isEditable(status: DocumentStatus): boolean {
 /* -------------------------------------------------------------------------- */
 
 /** The filter chips §4.2 asks for: "All, Paid, Unpaid, and Overdue". */
-export const DOCUMENT_FILTERS = ["all", "draft", "paid", "unpaid", "overdue"] as const;
+export const DOCUMENT_FILTERS = [
+  "all",
+  "draft",
+  "paid",
+  "unpaid",
+  "overdue",
+  "sent",
+  "accepted",
+  "declined",
+] as const;
 export type DocumentFilter = (typeof DOCUMENT_FILTERS)[number];
 
-export function parseDocumentFilter(value: string | undefined | null): DocumentFilter {
-  return DOCUMENT_FILTERS.includes(value as DocumentFilter)
-    ? (value as DocumentFilter)
-    : "all";
+/**
+ * What an invoice list filters by: money.
+ *
+ * "Paid", "Unpaid" and "Overdue" describe a payment, which is the whole point
+ * of an invoice list.
+ */
+export const INVOICE_FILTERS: readonly DocumentFilter[] = [
+  "all",
+  "draft",
+  "paid",
+  "unpaid",
+  "overdue",
+];
+
+/**
+ * What an estimate list filters by: a decision.
+ *
+ * An estimate is never paid, unpaid or overdue — it is waiting on a yes or a
+ * no. Offering the invoice filters here described a lifecycle estimates do not
+ * have, and three of the five chips could only ever return nothing.
+ *
+ * `accepted` and `declined` were already in `documentStatusEnum` and already
+ * set by the accept/decline actions; only the list had never offered them.
+ */
+export const ESTIMATE_FILTERS: readonly DocumentFilter[] = [
+  "all",
+  "draft",
+  "sent",
+  "accepted",
+  "declined",
+];
+
+/** The filter set for a list showing `types`. Estimates and pro-formas share one. */
+export function filtersForTypes(types: readonly DocumentType[]): readonly DocumentFilter[] {
+  const decisionOnly = types.every((type) => type === "estimate" || type === "pro_forma");
+  return decisionOnly && types.length > 0 ? ESTIMATE_FILTERS : INVOICE_FILTERS;
+}
+
+/**
+ * Narrows a query-string filter to one this list actually offers.
+ *
+ * Scoped to `allowed` rather than the whole union so `/invoices?filter=accepted`
+ * cannot render a chip row where nothing is selected.
+ */
+export function parseDocumentFilter(
+  value: string | undefined | null,
+  allowed: readonly DocumentFilter[] = DOCUMENT_FILTERS,
+): DocumentFilter {
+  return allowed.includes(value as DocumentFilter) ? (value as DocumentFilter) : "all";
 }
 
 export const DOCUMENT_FILTER_LABELS: Record<DocumentFilter, string> = {
@@ -142,6 +196,9 @@ export const DOCUMENT_FILTER_LABELS: Record<DocumentFilter, string> = {
   paid: "Paid",
   unpaid: "Unpaid",
   overdue: "Overdue",
+  sent: "Sent",
+  accepted: "Accepted",
+  declined: "Declined",
 };
 
 /* -------------------------------------------------------------------------- */

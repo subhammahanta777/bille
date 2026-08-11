@@ -24,7 +24,8 @@ import {
   syncOverdueStatuses,
 } from "@/lib/documents/queries";
 import {
-  DOCUMENT_FILTERS,
+  filtersForTypes,
+  parseDocumentFilter,
   DOCUMENT_FILTER_LABELS,
   DOCUMENT_STATUS_LABELS,
   DOCUMENT_TYPE_META,
@@ -100,9 +101,11 @@ export async function DocumentListView({
 
   const search = firstParam(searchParams.q).slice(0, 120);
   const filterParam = firstParam(searchParams.filter);
-  const filter = (DOCUMENT_FILTERS as readonly string[]).includes(filterParam)
-    ? (filterParam as DocumentFilter)
-    : "all";
+  // The chips depend on what is being listed: an estimate is never paid,
+  // unpaid or overdue, so offering those filters described a lifecycle it does
+  // not have and three of the five could only ever return nothing.
+  const availableFilters = filtersForTypes(types ?? []);
+  const filter = parseDocumentFilter(filterParam, availableFilters);
   const page = Math.max(Number.parseInt(firstParam(searchParams.page), 10) || 1, 1);
 
   const [canCreate, counts, result] = await Promise.all([
@@ -133,7 +136,7 @@ export async function DocumentListView({
         <DocumentSearch basePath={basePath} value={search} filter={filter} />
 
         <nav aria-label="Filter documents" className="flex flex-wrap items-center gap-xs">
-          {DOCUMENT_FILTERS.map((chip) => {
+          {availableFilters.map((chip) => {
             const selected = chip === filter;
             return (
               <Link
