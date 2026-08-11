@@ -207,4 +207,25 @@
     outline: 2px solid var(--color-primary-focus);
     outline-offset: 2px;
   }
+
+  /*
+   * Anchor a visually-hidden control to the label that owns it.
+   *
+   * `sr-only` is `position: absolute`. Absolute positioning resolves against
+   * the nearest *positioned* ancestor, and a `<label>` is `static` by default —
+   * so the input does not sit where its label is drawn, it sits wherever that
+   * far-off ancestor happens to put it. Clicking the label focuses the input,
+   * and the browser then scrolls to the input's *real* position. In the guest
+   * invoice builder that was ~1400px away, so picking a template threw the page
+   * to the bottom and the form's `overscroll-contain` made it hard to get back.
+   *
+   * One `position: relative` makes the label the containing block, so the input
+   * lands under its own label and focusing it scrolls nowhere. Applied here
+   * rather than on each label because every instance of the pattern —
+   * `template-picker`, `theme-picker`, both CSV import wizards — has the input
+   * as a direct child, and the next one written should not have to know this.
+   */
+  label:has(> .sr-only) {
+    position: relative;
+  }
 }
