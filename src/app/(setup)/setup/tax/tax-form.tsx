@@ -11,7 +11,7 @@ export function TaxForm() {
     <StepForm
       action={saveTaxSettingsAction}
       initialState={emptySettingsState}
-      nextHref="/setup/numbering"
+      nextHref="/setup/done"
     >
       {(state) => (
         <>
