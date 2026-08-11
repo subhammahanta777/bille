@@ -3,6 +3,7 @@
 import { useTransition } from "react";
 
 import { logoutAction } from "@/lib/auth/actions";
+import { forgetGuestDraft } from "@/lib/landing/draft";
 import { TextButton } from "@/components/ui/text-link";
 
 /**
@@ -28,7 +29,17 @@ export function AccountMenu({ name, role }: { name: string; role: string }) {
       <TextButton
         tone="dark"
         disabled={pending}
-        onClick={() => startTransition(async () => logoutAction())}
+        onClick={() =>
+          startTransition(async () => {
+            // Before the session ends, not after: `sessionStorage` survives a
+            // sign-out, so a draft left in this tab would still look like it
+            // belonged to whoever signs in next. Clearing the draft and the
+            // session token together closes the shared-machine case that the
+            // per-session check alone cannot — the tab is the same tab.
+            forgetGuestDraft();
+            await logoutAction();
+          })
+        }
         // Overrides TextButton's default text-body (17px) with the strip's own
         // text-nav-link (12px) — both are font-size-only utilities, and
         // text-nav-link is declared after text-body in globals.css so it wins.

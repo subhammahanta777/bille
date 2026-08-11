@@ -4,6 +4,7 @@ import * as React from "react";
 
 import {
   GUEST_DRAFT_STORAGE_KEY,
+  currentSessionToken,
   isStaleDraft,
   parseGuestDraft,
   type GuestDraft,
@@ -53,12 +54,21 @@ export interface GuestDraftStore {
   flush: () => void;
 }
 
-/** Writes the draft with a fresh `savedAt` — the timestamp the stale check reads. */
+/**
+ * Writes the draft with a fresh `savedAt` — the timestamp the stale check reads
+ * — and this session's token, which is what lets the dashboard tell an
+ * unfinished invoice of *yours* from one the previous person at this machine
+ * left behind.
+ */
 function persist(draft: GuestDraft): void {
   try {
     window.localStorage.setItem(
       GUEST_DRAFT_STORAGE_KEY,
-      JSON.stringify({ ...draft, savedAt: Date.now() }),
+      JSON.stringify({
+        ...draft,
+        savedAt: Date.now(),
+        sessionToken: currentSessionToken() ?? undefined,
+      }),
     );
   } catch {
     // Quota, or a private window that refuses storage. The draft still lives in
