@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
 import {
-  Badge,
   Card,
   CardHeader,
   PageHeader,
@@ -35,6 +34,39 @@ export const dynamic = "force-dynamic";
  * independently, at the data layer. A denied request here becomes the
  * application's normal error screen rather than a silently empty page.
  */
+/**
+ * The export list, grouped.
+ *
+ * Twelve datasets in one flat table asked the reader to work out for
+ * themselves that "Document line items" and "Themes" are different kinds of
+ * thing. `sensitivity` already recorded that distinction — it was only ever
+ * rendered as a badge on individual rows — so the grouping is that field,
+ * surfaced as headings rather than repeated per row. The badge is gone with
+ * it: a "Financial" chip on every row of a section titled "Financial records"
+ * is noise.
+ */
+const EXPORT_GROUPS: readonly {
+  sensitivity: "records" | "financial" | "branding";
+  title: string;
+  description: string;
+}[] = [
+  {
+    sensitivity: "records",
+    title: "Business records",
+    description: "Who you work with, and what you have sent them.",
+  },
+  {
+    sensitivity: "financial",
+    title: "Financial records",
+    description: "Money, and the rows money is calculated from. Keep these with your accounts.",
+  },
+  {
+    sensitivity: "branding",
+    title: "Branding",
+    description: "How your documents look. The image files themselves are in the full backup below.",
+  },
+];
+
 export default async function ExportsPage() {
   await requirePermission("export_data");
 
@@ -52,35 +84,43 @@ export default async function ExportsPage() {
           title="Export data as CSV"
           description="RFC 4180: comma-separated, UTF-8, one file per record type. Spreadsheet-formula fields are neutralised on the way out."
         />
-        <Table className="mt-md">
-          <THead>
-            <TRow>
-              <TH>Dataset</TH>
-              <TH>Contains</TH>
-              <TH numeric>Download</TH>
-            </TRow>
-          </THead>
-          <TBody>
-            {DOWNLOADABLE_DATASETS.map((dataset) => (
-              <TRow key={dataset.id}>
-                <TCell rowHeader>
-                  {dataset.label}
-                  {dataset.sensitivity === "financial" ? (
-                    <Badge tone="quiet" className="ml-sm">
-                      Financial
-                    </Badge>
-                  ) : null}
-                </TCell>
-                <TCell className="text-ink-muted-80">{dataset.description}</TCell>
-                <TCell numeric>
-                  <TextLink href={`/exports/download/${dataset.id}`} className="whitespace-nowrap">
-                    Download .csv
-                  </TextLink>
-                </TCell>
-              </TRow>
-            ))}
-          </TBody>
-        </Table>
+        {EXPORT_GROUPS.map((group) => {
+          const rows = DOWNLOADABLE_DATASETS.filter((d) => d.sensitivity === group.sensitivity);
+          if (rows.length === 0) return null;
+
+          return (
+            <section key={group.sensitivity} className="mt-lg">
+              <h3 className="text-caption-strong text-ink">{group.title}</h3>
+              <p className="mt-xxs text-caption text-ink-muted-80">{group.description}</p>
+
+              <Table className="mt-sm">
+                <THead>
+                  <TRow>
+                    <TH>Dataset</TH>
+                    <TH>Contains</TH>
+                    <TH numeric>Download</TH>
+                  </TRow>
+                </THead>
+                <TBody>
+                  {rows.map((dataset) => (
+                    <TRow key={dataset.id}>
+                      <TCell rowHeader>{dataset.label}</TCell>
+                      <TCell className="text-ink-muted-80">{dataset.description}</TCell>
+                      <TCell numeric>
+                        <TextLink
+                          href={`/exports/download/${dataset.id}`}
+                          className="whitespace-nowrap"
+                        >
+                          Download .csv
+                        </TextLink>
+                      </TCell>
+                    </TRow>
+                  ))}
+                </TBody>
+              </Table>
+            </section>
+          );
+        })}
       </Card>
 
       <SectionDivider className="my-xl" />

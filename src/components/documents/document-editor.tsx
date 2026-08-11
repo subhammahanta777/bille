@@ -435,42 +435,70 @@ export function DocumentEditor({
               />
             ) : null}
 
-            {themes.length > 0 ? (
-              <Select
-                label="Theme"
-                value={themeId}
-                error={errors.themeId}
-                placeholder="Account default"
-                hint="Overrides the account and document-type default for this document only."
-                onChange={(event) => setThemeId(event.target.value)}
-                options={themes.map((theme) => ({ value: theme.id, label: theme.name }))}
-              />
-            ) : null}
+            {/*
+              Appearance, folded away.
 
-            <Select
-              label="Template"
-              value={layoutTemplateKey}
-              error={errors.layoutTemplateKey}
-              placeholder="Theme's layout"
-              hint="Overrides the theme's layout for this document only."
-              onChange={(event) => setLayoutTemplateKey(event.target.value)}
-              options={LAYOUT_TEMPLATES.map((template) => ({
-                value: template.value,
-                label: template.label,
-              }))}
-            />
+              Raising an invoice is an operational task; theme, template and
+              logo are a design decision, and three selects sitting inline
+              between the due date and the line items asked for that decision
+              every single time. All three already default correctly — the
+              account's theme, the theme's layout, the theme's logo — so the
+              common case is to touch none of them.
 
-            {brandAssets.length > 1 ? (
+              A native <details> rather than state: it is a disclosure, the
+              browser gives keyboard and screen-reader behaviour for free, and
+              the fields inside stay in the DOM so their values still submit
+              whether or not it has been opened.
+            */}
+            <details className="group border-t border-hairline pt-md">
+              <summary className="cursor-pointer list-none text-caption-strong text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-focus">
+                <span className="group-open:hidden">Customise appearance</span>
+                <span className="hidden group-open:inline">Appearance</span>
+                <span className="ml-xs text-caption text-ink-muted-48">
+                  <span className="group-open:hidden">theme, template, logo</span>
+                  <span className="hidden group-open:inline">applies to this document only</span>
+                </span>
+              </summary>
+
+              <div className="mt-md flex flex-col gap-md">
+              {themes.length > 0 ? (
+                <Select
+                  label="Theme"
+                  value={themeId}
+                  error={errors.themeId}
+                  placeholder="Account default"
+                  hint="Overrides the account and document-type default for this document only."
+                  onChange={(event) => setThemeId(event.target.value)}
+                  options={themes.map((theme) => ({ value: theme.id, label: theme.name }))}
+                />
+              ) : null}
+
               <Select
-                label="Logo"
-                value={brandAssetId}
-                error={errors.brandAssetId}
-                placeholder="Theme default"
-                hint="Overrides the theme and account default logo for this document only."
-                onChange={(event) => setBrandAssetId(event.target.value)}
-                options={brandAssets.map((asset) => ({ value: asset.id, label: asset.name }))}
+                label="Template"
+                value={layoutTemplateKey}
+                error={errors.layoutTemplateKey}
+                placeholder="Theme's layout"
+                hint="Overrides the theme's layout for this document only."
+                onChange={(event) => setLayoutTemplateKey(event.target.value)}
+                options={LAYOUT_TEMPLATES.map((template) => ({
+                  value: template.value,
+                  label: template.label,
+                }))}
               />
-            ) : null}
+
+              {brandAssets.length > 1 ? (
+                <Select
+                  label="Logo"
+                  value={brandAssetId}
+                  error={errors.brandAssetId}
+                  placeholder="Theme default"
+                  hint="Overrides the theme and account default logo for this document only."
+                  onChange={(event) => setBrandAssetId(event.target.value)}
+                  options={brandAssets.map((asset) => ({ value: asset.id, label: asset.name }))}
+                />
+              ) : null}
+              </div>
+            </details>
           </div>
         </Card>
 
