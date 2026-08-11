@@ -67,15 +67,54 @@ function secretMatches(given: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+/**
+ * Both sides are trimmed before comparing. That is not cosmetic: a secret
+ * pasted into a hosting dashboard very often arrives with a trailing newline
+ * or space, and an earlier version of this function trimmed only the incoming
+ * header while comparing against the raw environment value — so a correct
+ * secret with one stray character failed forever, and the 404 below gave no
+ * hint why. Trimming a shared secret costs nothing (whitespace at either end
+ * carries no entropy anyone intended).
+ *
+ * The `reason` is logged, never returned. A caller still cannot tell an
+ * unconfigured deployment from a wrong secret — that ambiguity is deliberate —
+ * but whoever owns the logs can, which is the difference between a five-minute
+ * fix and an afternoon.
+ */
 function authorised(request: Request): boolean {
-  const expected = process.env.CRON_SECRET;
-  if (!expected || expected.trim().length < 16) return false;
+  const expected = process.env.CRON_SECRET?.trim();
+
+  if (!expected) {
+    console.error("[cron] refused: CRON_SECRET is not set. No background work will ever run.");
+    return false;
+  }
+  if (expected.length < 16) {
+    console.error(
+      `[cron] refused: CRON_SECRET is only ${expected.length} characters; 16 is the minimum.`,
+    );
+    return false;
+  }
 
   const header = request.headers.get("authorization") ?? "";
   const prefix = "Bearer ";
-  if (!header.startsWith(prefix)) return false;
+  if (!header.startsWith(prefix)) {
+    console.error(
+      header === ""
+        ? "[cron] refused: no Authorization header."
+        : "[cron] refused: Authorization header is not a 'Bearer <secret>' token.",
+    );
+    return false;
+  }
 
-  return secretMatches(header.slice(prefix.length).trim(), expected);
+  const given = header.slice(prefix.length).trim();
+  if (secretMatches(given, expected)) return true;
+
+  // Lengths only — never any part of either value.
+  console.error(
+    `[cron] refused: bearer token did not match CRON_SECRET ` +
+      `(received ${given.length} characters, expected ${expected.length}).`,
+  );
+  return false;
 }
 
 /** One job's outcome. `ok: false` carries the message rather than throwing out of the handler. */
