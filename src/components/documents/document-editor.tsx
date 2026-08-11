@@ -270,13 +270,19 @@ export function DocumentEditor({
         // Near-even so the sheet renders close to true A4 rather than squeezed
         // into a 560px sidebar at ~0.7 scale — the same widening the landing
         // builder got. Collapsed, the form takes the whole width.
-        previewOpen && "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
+        previewOpen &&
+          "xl:h-[calc(100dvh-2rem)] xl:min-h-[680px] xl:max-h-[900px] xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:overflow-hidden",
       )}
     >
       <input type="hidden" name="id" value={documentId ?? ""} />
       <input type="hidden" name="payload" value={payload} />
 
-      <div className="flex flex-col gap-lg">
+      <div
+        className={cn(
+          "flex flex-col gap-lg",
+          previewOpen && "xl:h-full xl:overflow-y-auto xl:overscroll-contain xl:pr-xs",
+        )}
+      >
         {state.message ? (
           <p
             role="alert"

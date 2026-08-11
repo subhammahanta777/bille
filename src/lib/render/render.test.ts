@@ -178,6 +178,15 @@ describe("render identity (§5.1.3)", () => {
     }
   });
 
+  it("presents the preview as a complete A4 page", async () => {
+    const preview = await renderDocumentHtml(fixtureModel());
+
+    expect(preview).toContain("body {\n      width: 210mm;\n      min-height: 297mm;");
+    expect(preview).toContain("padding: 16mm 14mm 16mm 14mm;");
+    expect(preview).toContain("width: 100%;");
+    expect(preview).toContain("min-height: calc(297mm - 32mm);");
+  });
+
   it("renders a real PDF from that same model", async () => {
     const model = fixtureModel();
 

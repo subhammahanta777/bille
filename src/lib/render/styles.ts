@@ -486,23 +486,30 @@ export function pageCss(theme: RenderTheme, mode: "preview" | "email" | "print")
     `;
   }
 
+  const pageWidth = page.size === "Letter" ? "216mm" : "210mm";
+  const pageHeight = page.size === "Letter" ? "279mm" : "297mm";
+
   return `${shared}
-    body { background-color: ${theme.colors.secondary}; padding: ${page.marginTopMm}mm 0; }
-    .bille-sheet {
-      width: ${page.size === "Letter" ? "216mm" : "210mm"};
-      max-width: 100%;
+    html { background-color: ${theme.colors.secondary}; }
+    body {
+      width: ${pageWidth};
+      min-height: ${pageHeight};
       margin: 0 auto;
       padding: ${page.marginTopMm}mm ${page.marginRightMm}mm ${page.marginBottomMm}mm ${page.marginLeftMm}mm;
       background-color: ${theme.colors.background};
-      border: 0.75pt solid ${theme.colors.border};
+    }
+    .bille-sheet {
+      width: 100%;
+      min-height: calc(${pageHeight} - ${page.marginTopMm + page.marginBottomMm}mm);
+      background-color: ${theme.colors.background};
     }
     @media only screen and (max-width: 760px) {
-      body { padding: 0; }
-      .bille-sheet { border: 0; padding: 16px; }
+      body { width: 100%; min-height: 100vh; padding: 16px; }
+      .bille-sheet { min-height: calc(100vh - 32px); }
     }
     @media print {
       body { background: none; padding: 0; }
-      .bille-sheet { width: auto; border: 0; margin: 0; padding: 0; }
+      .bille-sheet { width: auto; min-height: 0; margin: 0; padding: 0; }
     }
   `;
 }

@@ -246,8 +246,8 @@ export function InvoiceBuilder({ googleEnabled, todayIso, compactPreview = false
      * columns are near-even so the sheet renders close to true A4 rather than
      * squeezed into a sidebar.
      */
-    <div className="grid grid-cols-1 gap-lg xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
-      <div className="flex min-w-0 flex-col gap-lg">
+    <div className="grid grid-cols-1 gap-lg xl:h-[calc(100dvh-2rem)] xl:min-h-[680px] xl:max-h-[900px] xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start xl:overflow-hidden">
+      <div className="flex min-w-0 flex-col gap-lg xl:h-full xl:overflow-y-auto xl:overscroll-contain xl:pr-xs">
         {store.resumable ? (
           <Card tone="parchment">
             <CardHeader
@@ -566,7 +566,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso, compactPreview = false
             </div>
           </Card>
 
-          <div className="grid grid-cols-1 gap-lg lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 gap-lg">
             <Card>
               <CardHeader title="Notes" />
               <div className="mt-md">
