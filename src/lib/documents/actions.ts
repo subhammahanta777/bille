@@ -38,6 +38,7 @@ import {
 import { isAuthorizationError, requirePermission, type AuthUser } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
 import { canIssueInvoice } from "@/lib/billing/plan";
+import { logWithReference, withReference } from "@/lib/errors/reference";
 import { add, fromMajor, money, subtract, compare, toMajorString, zero } from "@/lib/money/money";
 
 import { saveAttachmentFile, deleteAttachmentFile } from "./attachment-storage";
@@ -339,8 +340,11 @@ export async function saveDocumentAction(
     if (error instanceof DocumentNotEditable) {
       return failure("This document has already been issued, so its figures are fixed.");
     }
-    console.error("Document save failed", error);
-    return failure(GENERIC_FAILURE);
+    // The one failure a user is most likely to report and we were least able
+    // to investigate: the message was identical for every cause, and nothing
+    // tied it to the stack trace. The reference is the join key.
+    const reference = logWithReference("Document save failed", error);
+    return failure(withReference(GENERIC_FAILURE, reference));
   }
 
   await recordAudit({
