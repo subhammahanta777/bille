@@ -73,7 +73,9 @@ export default async function ExportsPage() {
                 </TCell>
                 <TCell className="text-ink-muted-80">{dataset.description}</TCell>
                 <TCell numeric>
-                  <TextLink href={`/exports/download/${dataset.id}`}>Download .csv</TextLink>
+                  <TextLink href={`/exports/download/${dataset.id}`} className="whitespace-nowrap">
+                    Download .csv
+                  </TextLink>
                 </TCell>
               </TRow>
             ))}
@@ -89,7 +91,9 @@ export default async function ExportsPage() {
           description="Every dataset above, every dataset kept for restore only (numbering sequences, users, recurring templates), every uploaded logo and receipt, and a SCHEMA.md that documents every column — zipped."
         />
         <p className="mt-md">
-          <TextLink href="/exports/backup">Download full backup (.zip)</TextLink>
+          <TextLink href="/exports/backup" className="whitespace-nowrap">
+            Download full backup (.zip)
+          </TextLink>
         </p>
         <p className="mt-sm text-caption text-ink-muted-48">
           Restoring branding after moving hosts needs the image files, not just the database row that
@@ -130,7 +134,9 @@ export default async function ExportsPage() {
                   <TCell className="text-ink-muted-80">{row.clientName ?? "—"}</TCell>
                   <TCell className="text-ink-muted-80">{formatDate(row.issueDate)}</TCell>
                   <TCell numeric>
-                    <TextLink href={`/exports/documents/${row.id}/pdf`}>Download PDF</TextLink>
+                    <TextLink href={`/exports/documents/${row.id}/pdf`} className="whitespace-nowrap">
+                      Download PDF
+                    </TextLink>
                   </TCell>
                 </TRow>
               ))}

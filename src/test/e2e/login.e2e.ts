@@ -10,8 +10,8 @@ import { expect, test } from "@playwright/test";
 test("signs in with the seeded owner and sees this business's own invoices", async ({ page }) => {
   await page.goto("/login");
 
-  await page.getByLabel("Email").fill("owner@bille.test");
-  await page.getByLabel("Password").fill("password123");
+  await page.locator('input[name="email"]').fill("owner@bille.test");
+  await page.locator('input[name="password"]').fill("password123");
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await page.waitForURL(/\/dashboard/);

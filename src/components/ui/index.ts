@@ -45,6 +45,7 @@ export {
   type FieldSlots,
 } from "./field";
 export { Input, SearchGlyph, SearchInput, type InputProps } from "./input";
+export { PasswordInput } from "./password-input";
 export { Textarea, type TextareaProps } from "./textarea";
 export { Select, type SelectOption, type SelectProps } from "./select";
 export { Checkbox, type CheckboxProps } from "./checkbox";

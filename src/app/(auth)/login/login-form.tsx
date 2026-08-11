@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 
-import { Button, Input } from "@/components/ui";
+import { Button, Input, PasswordInput } from "@/components/ui";
 import { loginAction } from "@/lib/auth/actions";
 import { emptyLoginState, type LoginFormState } from "@/lib/auth/login-schema";
 
@@ -70,9 +70,8 @@ export function LoginForm({
         error={state.fieldErrors?.email}
       />
 
-      <Input
+      <PasswordInput
         name="password"
-        type="password"
         label="Password"
         autoComplete="current-password"
         required
