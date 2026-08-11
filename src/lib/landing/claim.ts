@@ -253,6 +253,8 @@ export async function claimGuestDraftAction(draft: unknown): Promise<ClaimResult
         .insert(themes)
         .values({
           ...themeColumnsFrom(preset.row),
+          // The draft's chosen layout wins over the preset's hardcoded classic.
+          layoutTemplateKey: input.layoutTemplateKey,
           businessId: user.businessId,
           name: preset.row.name ?? preset.label,
           scope: "account",

@@ -79,6 +79,7 @@ function guestDraft(overrides: Partial<GuestDraft> = {}): GuestDraft {
     reference: "PO-42",
     notes: "Thanks for the work.",
     themeKey: "ink",
+    layoutTemplateKey: "classic",
     logo: null,
     lines: [
       {

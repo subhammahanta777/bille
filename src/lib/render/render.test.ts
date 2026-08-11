@@ -192,3 +192,40 @@ describe("render identity (§5.1.3)", () => {
     await closeRenderBrowser();
   });
 });
+
+/**
+ * The template picker is only real if the renderer actually branches on
+ * `layoutTemplateKey`. Before this, classic/modern/compact rendered identically.
+ * `classic` must stay byte-for-byte identical to the default so no existing
+ * document's PDF silently shifts; `modern` and `compact` must be visibly (here,
+ * textually) distinct — and from each other.
+ */
+describe("layout templates render distinctly (R1)", () => {
+  const withLayout = (key: string): DocumentRenderModel => ({
+    view: fixtureView(),
+    theme: { ...DEFAULT_RENDER_THEME, layoutTemplateKey: key },
+  });
+
+  it("classic is byte-identical to the default layout (no regression for existing docs)", async () => {
+    const classic = await renderDocumentHtml(withLayout("classic"));
+    const dflt = await renderDocumentHtml(fixtureModel());
+    expect(classic).toEqual(dflt);
+  });
+
+  it("modern bands the header and compact tightens density; all three differ", async () => {
+    const classic = await renderDocumentHtml(withLayout("classic"));
+    const modern = await renderDocumentHtml(withLayout("modern"));
+    const compact = await renderDocumentHtml(withLayout("compact"));
+
+    expect(modern).not.toEqual(classic);
+    expect(compact).not.toEqual(classic);
+    expect(modern).not.toEqual(compact);
+
+    // Modern's header rule uses the theme's own primary — layout and colour stay
+    // orthogonal (a change of template never invents a colour).
+    const band = `2pt solid ${DEFAULT_RENDER_THEME.colors.primary}`;
+    expect(modern).toContain(band);
+    expect(classic).not.toContain(band);
+    expect(compact).not.toContain(band);
+  });
+});

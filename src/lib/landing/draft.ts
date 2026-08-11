@@ -137,6 +137,8 @@ export const guestDraftSchema = z.object({
 
   /** A key from `GUEST_THEME_PRESETS`, never a database uuid — there is no business yet. */
   themeKey: z.string().trim().max(40),
+  /** Layout, independent of the theme's colours. `.default` so v1 drafts still parse. */
+  layoutTemplateKey: z.enum(["classic", "modern", "compact"]).default("classic"),
   logo: guestLogoSchema.nullable().default(null),
 
   lines: z

@@ -129,6 +129,19 @@ describe("documentInputSchema", () => {
       false,
     );
   });
+
+  it("accepts a layout template override, an empty one, and rejects an unknown one", () => {
+    expect(
+      documentInputSchema.safeParse({ ...validDocument, layoutTemplateKey: "compact" }).success,
+    ).toBe(true);
+    // Empty means "use the theme's own layout" — the field is optional.
+    expect(
+      documentInputSchema.safeParse({ ...validDocument, layoutTemplateKey: "" }).success,
+    ).toBe(true);
+    expect(
+      documentInputSchema.safeParse({ ...validDocument, layoutTemplateKey: "fancy" }).success,
+    ).toBe(false);
+  });
 });
 
 describe("documentDraftInputSchema", () => {

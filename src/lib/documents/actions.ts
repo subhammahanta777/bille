@@ -262,6 +262,7 @@ export async function saveDocumentAction(
         reference: input.reference || null,
         themeId: themeId ?? null,
         brandAssetId: brandAssetId ?? null,
+        layoutTemplateKey: input.layoutTemplateKey || null,
         updatedAt: new Date(),
       };
 
@@ -814,6 +815,7 @@ async function copyDocument(
         reference: source.reference,
         themeId: source.themeId,
         brandAssetId: source.brandAssetId,
+        layoutTemplateKey: source.layoutTemplateKey,
         convertedFromDocumentId: options.linkAsConversion ? source.id : null,
         createdByUserId: options.userId,
       })

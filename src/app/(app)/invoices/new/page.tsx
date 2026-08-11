@@ -146,6 +146,7 @@ export default async function NewDocumentPage({ searchParams }: PageProps<"/invo
           depositPercent: "",
           themeId: "",
           brandAssetId: "",
+          layoutTemplateKey: "",
           lines: [blankLine(defaults.taxRatePercent)],
         }}
         clients={clients}

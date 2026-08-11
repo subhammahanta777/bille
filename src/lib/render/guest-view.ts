@@ -129,7 +129,10 @@ export function buildGuestRenderModel(
   // No brand asset row exists for a guest, so placement and width come from the
   // preset alone — the same values the claimed document will inherit when the
   // preset is written out as a real `themes` row.
-  const theme = resolveRenderTheme(guestThemePreset(draft.themeKey).row, null);
+  const theme = resolveRenderTheme(
+    { ...guestThemePreset(draft.themeKey).row, layoutTemplateKey: draft.layoutTemplateKey },
+    null,
+  );
 
   return {
     theme,
