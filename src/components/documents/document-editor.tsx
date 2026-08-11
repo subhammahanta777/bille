@@ -108,6 +108,29 @@ export interface DocumentEditorProps {
   canIssue: boolean;
 }
 
+
+/**
+ * Immediate feedback for a percentage that cannot be right.
+ *
+ * These fields are `type="text"` with `inputMode="decimal"` on purpose — the
+ * editor keeps money and rates as strings so decimal precision survives the
+ * round trip, which `type="number"` would not guarantee. The cost of that
+ * choice is that the browser enforces no range, so an impossible rate was only
+ * refused by the schema at save time, after the work of filling the form.
+ *
+ * Deliberately quiet about anything it cannot judge: a half-typed "1." or a
+ * non-numeric string says nothing here and is left to the schema, which owns
+ * the real rule. This only speaks when the value is unambiguously out of range.
+ */
+function percentRangeError(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return undefined;
+  if (parsed < 0) return "Cannot be negative.";
+  if (parsed > 100) return "Cannot be more than 100%.";
+  return undefined;
+}
+
 export function DocumentEditor({
   documentId,
   initial,
@@ -358,7 +381,18 @@ export function DocumentEditor({
                 type="date"
                 label="Due date"
                 value={dueDate}
-                error={errors.dueDate}
+                // A due date before the issue date is not a typo the server
+                // should catch on save — it is nonsense the field can refuse
+                // outright. `min` makes the browser's own date picker grey out
+                // the impossible days and blocks submission, so the constraint
+                // is visible while choosing rather than reported afterwards.
+                min={issueDate || undefined}
+                error={
+                  errors.dueDate ??
+                  (dueDate && issueDate && dueDate < issueDate
+                    ? "The due date cannot be before the issue date."
+                    : undefined)
+                }
                 onChange={(event) => setDueDate(event.target.value)}
               />
               <div className="flex items-center gap-sm">
@@ -511,7 +545,9 @@ export function DocumentEditor({
                     aria-label="Discount percent"
                     inputMode="decimal"
                     value={line.discountPercent ?? "0"}
-                    error={errors[`lines.${index}.discountPercent`]}
+                    error={
+                      errors[`lines.${index}.discountPercent`] ?? percentRangeError(line.discountPercent)
+                    }
                     onChange={(event) => updateLine(line.key, { discountPercent: event.target.value })}
                   />
                   <Input
@@ -519,7 +555,9 @@ export function DocumentEditor({
                     aria-label="Tax rate percent"
                     inputMode="decimal"
                     value={line.taxRatePercent}
-                    error={errors[`lines.${index}.taxRatePercent`]}
+                    error={
+                      errors[`lines.${index}.taxRatePercent`] ?? percentRangeError(line.taxRatePercent)
+                    }
                     onChange={(event) => updateLine(line.key, { taxRatePercent: event.target.value })}
                   />
                 </div>
