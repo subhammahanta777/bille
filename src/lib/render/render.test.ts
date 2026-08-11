@@ -228,4 +228,51 @@ describe("layout templates render distinctly (R1)", () => {
     expect(classic).not.toContain(band);
     expect(compact).not.toContain(band);
   });
+
+  it("all seven templates render and are pairwise distinct", async () => {
+    const keys = ["classic", "modern", "compact", "vintage", "genz", "legend", "service"];
+    const htmls = await Promise.all(keys.map((key) => renderDocumentHtml(withLayout(key))));
+
+    for (const html of htmls) {
+      expect(html.length).toBeGreaterThan(1000);
+    }
+
+    // Pairwise distinct: no two templates collapse to the same markup.
+    for (let i = 0; i < htmls.length; i += 1) {
+      for (let j = i + 1; j < htmls.length; j += 1) {
+        expect(htmls[i], `${keys[i]} vs ${keys[j]}`).not.toEqual(htmls[j]);
+      }
+    }
+  });
+
+  it("classic stays byte-identical to the default even with the new templates present", async () => {
+    const classic = await renderDocumentHtml(withLayout("classic"));
+    const dflt = await renderDocumentHtml(fixtureModel());
+    expect(classic).toEqual(dflt);
+  });
+
+  it("each new template carries its own cheap marker", async () => {
+    const { colors } = DEFAULT_RENDER_THEME;
+    const classic = await renderDocumentHtml(withLayout("classic"));
+
+    // vintage: bordered ledger box uses the text colour.
+    const vintage = await renderDocumentHtml(withLayout("vintage"));
+    expect(vintage).toContain(`2pt solid ${colors.text}`);
+    expect(classic).not.toContain(`2pt solid ${colors.text}`);
+
+    // genz: full-width header band painted in the theme primary.
+    const genz = await renderDocumentHtml(withLayout("genz"));
+    expect(genz).toContain(`background-color:${colors.primary}`);
+    expect(classic).not.toContain(`background-color:${colors.primary}`);
+
+    // legend: heavy 3pt primary rule under the header.
+    const legend = await renderDocumentHtml(withLayout("legend"));
+    expect(legend).toContain(`3pt solid ${colors.primary}`);
+    expect(classic).not.toContain(`3pt solid ${colors.primary}`);
+
+    // service: header cells go transparent (no filled band).
+    const service = await renderDocumentHtml(withLayout("service"));
+    expect(service).toContain("background-color:transparent");
+    expect(classic).not.toContain("background-color:transparent");
+  });
 });

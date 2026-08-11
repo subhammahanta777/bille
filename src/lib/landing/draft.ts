@@ -17,6 +17,7 @@
 import { z } from "zod";
 
 import { DOCUMENT_TYPE_META } from "@/lib/documents/types";
+import { LAYOUT_TEMPLATE_KEYS } from "@/lib/settings/schema";
 
 /** Where the browser keeps the draft. Versioned so a shape change cannot half-load. */
 export const GUEST_DRAFT_STORAGE_KEY = "bille.guest-draft.v1";
@@ -138,7 +139,7 @@ export const guestDraftSchema = z.object({
   /** A key from `GUEST_THEME_PRESETS`, never a database uuid — there is no business yet. */
   themeKey: z.string().trim().max(40),
   /** Layout, independent of the theme's colours. `.default` so v1 drafts still parse. */
-  layoutTemplateKey: z.enum(["classic", "modern", "compact"]).default("classic"),
+  layoutTemplateKey: z.enum(LAYOUT_TEMPLATE_KEYS).default("classic"),
   logo: guestLogoSchema.nullable().default(null),
 
   lines: z

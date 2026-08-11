@@ -12,6 +12,8 @@ import { z } from "zod";
 
 import { calculateDocumentTotals, type DocumentTotals } from "@/lib/money/totals";
 
+import { LAYOUT_TEMPLATE_KEYS } from "@/lib/settings/schema";
+
 import { DOCUMENT_TYPES, PAYMENT_METHODS, type DocumentType, type PaymentMethod } from "./types";
 
 /*
@@ -90,7 +92,7 @@ const documentBaseSchema = z.object({
   depositPercent: percentString("Deposit must be between 0 and 100.").optional().or(z.literal("")),
   themeId: z.string().uuid().optional().or(z.literal("")),
   brandAssetId: z.string().uuid().optional().or(z.literal("")),
-  layoutTemplateKey: z.enum(["classic", "modern", "compact"]).optional().or(z.literal("")),
+  layoutTemplateKey: z.enum(LAYOUT_TEMPLATE_KEYS).optional().or(z.literal("")),
 });
 
 const dueDateNotBeforeIssueDate = {

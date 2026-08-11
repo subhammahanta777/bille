@@ -172,6 +172,22 @@ const hexColor = (message: string) =>
     .trim()
     .regex(/^#[0-9a-fA-F]{6}$/, message);
 
+/**
+ * The layout-template keys, in one place so the three schemas that validate the
+ * field (theme, guest draft, document) cannot drift out of sync. `classic` must
+ * stay first — it is the default every existing document resolves to.
+ */
+export const LAYOUT_TEMPLATE_KEYS = [
+  "classic",
+  "modern",
+  "compact",
+  "vintage",
+  "genz",
+  "legend",
+  "service",
+] as const;
+export type LayoutTemplateKey = (typeof LAYOUT_TEMPLATE_KEYS)[number];
+
 export const themeSchema = z.object({
   id: z.string().uuid().optional().or(z.literal("")),
   name: z.string().trim().min(1, "Give the theme a name.").max(120),
@@ -189,7 +205,7 @@ export const themeSchema = z.object({
   bodyFontFamily: z.string().trim().min(1).max(200),
   baseFontSizePt: z.string().trim().regex(/^\d{1,2}(\.\d{1,2})?$/, "Enter a size in points."),
   headingFontSizePt: z.string().trim().regex(/^\d{1,2}(\.\d{1,2})?$/, "Enter a size in points."),
-  layoutTemplateKey: z.enum(["classic", "modern", "compact"]),
+  layoutTemplateKey: z.enum(LAYOUT_TEMPLATE_KEYS),
   showLogo: z.boolean().default(true),
   showDeliveryDate: z.boolean().default(true),
   showDueDate: z.boolean().default(true),
@@ -212,4 +228,8 @@ export const LAYOUT_TEMPLATES = [
   { value: "classic", label: "Classic — logo left, totals right" },
   { value: "modern", label: "Modern — wide header band" },
   { value: "compact", label: "Compact — dense, fits more lines" },
+  { value: "vintage", label: "Vintage — serif, bordered ledger" },
+  { value: "genz", label: "GenZ — bold brand-colour header" },
+  { value: "legend", label: "Legend — heavy header, big totals" },
+  { value: "service", label: "Service — clean and minimal" },
 ] as const;
