@@ -112,9 +112,11 @@ export interface InvoiceBuilderProps {
    * hydrate a date input with a value the markup does not have.
    */
   todayIso: string;
+  /** Crop the on-page sheet to a useful document window; Expand still shows full A4. */
+  compactPreview?: boolean;
 }
 
-export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps) {
+export function InvoiceBuilder({ googleEnabled, todayIso, compactPreview = false }: InvoiceBuilderProps) {
   const [business, setBusiness] = React.useState<GuestBusiness>(blankBusiness);
   const [client, setClient] = React.useState<GuestClient>(blankClient);
   const [currency, setCurrency] = React.useState(DEFAULT_CURRENCY);
@@ -612,7 +614,7 @@ export function InvoiceBuilder({ googleEnabled, todayIso }: InvoiceBuilderProps)
         </fieldset>
       </div>
 
-      <GuestPreview draft={store.draft} title="Invoice preview" />
+      <GuestPreview draft={store.draft} title="Invoice preview" compact={compactPreview} />
     </div>
   );
 }
