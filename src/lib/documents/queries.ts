@@ -65,6 +65,13 @@ function filterCondition(filter: DocumentFilter): SQL | undefined {
       return inArray(documents.status, ["sent", "unpaid", "overdue"]);
     case "overdue":
       return eq(documents.status, "overdue");
+    case "sent":
+      // An estimate that has gone out and is waiting on a decision.
+      return eq(documents.status, "sent");
+    case "accepted":
+      return eq(documents.status, "accepted");
+    case "declined":
+      return eq(documents.status, "declined");
     default:
       return undefined;
   }
@@ -733,6 +740,16 @@ export async function countDocumentsByFilter(
       overdue: sql<number>`count(*) filter (where ${documents.status} = 'overdue')::int`.mapWith(
         Number,
       ),
+      // The estimate chips. Counted in the same pass rather than a second
+      // query: these are filtered aggregates over rows already being scanned,
+      // so three more costs nothing measurable and keeps one round trip.
+      sent: sql<number>`count(*) filter (where ${documents.status} = 'sent')::int`.mapWith(Number),
+      accepted: sql<number>`count(*) filter (where ${documents.status} = 'accepted')::int`.mapWith(
+        Number,
+      ),
+      declined: sql<number>`count(*) filter (where ${documents.status} = 'declined')::int`.mapWith(
+        Number,
+      ),
     })
     .from(documents)
     .where(scope);
@@ -743,6 +760,9 @@ export async function countDocumentsByFilter(
     paid: row?.paid ?? 0,
     unpaid: row?.unpaid ?? 0,
     overdue: row?.overdue ?? 0,
+    sent: row?.sent ?? 0,
+    accepted: row?.accepted ?? 0,
+    declined: row?.declined ?? 0,
   };
 }
 
