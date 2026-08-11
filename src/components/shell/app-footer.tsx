@@ -44,8 +44,9 @@ export function AppFooter() {
 
         <div className="mt-xl border-t border-hairline pt-lg">
           <p className="text-fine-print text-ink-muted-48">
-            finvoyce is self-hosted invoicing and business management. Copyright {year}. All amounts
-            are shown in the currency recorded on each document.
+            finvoyce is invoicing and business management. Copyright {year}. Everything you put in
+            can be exported at any time. All amounts are shown in the currency recorded on each
+            document.
           </p>
         </div>
       </div>

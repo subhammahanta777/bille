@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import * as React from "react";
 import { notFound } from "next/navigation";
 
@@ -59,6 +60,26 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 }
 
 const NONE = <span className="text-ink-muted-48">Not recorded</span>;
+
+/**
+ * Names the client in the tab title.
+ *
+ * Without this the page inherited the root default — "finvoyce — Make an
+ * invoice, free" — so every client, every document and every browser-history
+ * entry read as landing-page marketing. `getClientById` is scoped to the
+ * caller's business and React dedupes it against the render below, so this
+ * costs no extra query.
+ */
+export async function generateMetadata({
+  params,
+}: PageProps<"/clients/[clientId]">): Promise<Metadata> {
+  const { clientId } = await params;
+  const id = clientIdSchema.safeParse(clientId);
+  if (!id.success) return { title: "Client" };
+
+  const client = await getClientById(id.data);
+  return { title: client?.companyName ?? "Client" };
+}
 
 export default async function ClientDetailPage({ params }: PageProps<"/clients/[clientId]">) {
   const [user, { clientId }] = await Promise.all([requireUser(), params]);
