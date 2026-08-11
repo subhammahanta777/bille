@@ -57,7 +57,7 @@ export function PaperLighting() {
     <article
       ref={paperRef}
       className={styles.paperLighting}
-      aria-label="Interactive Finvoyce invoice preview"
+      aria-label="Interactive finvoyce invoice preview"
       onPointerMove={move}
       onPointerLeave={reset}
     >

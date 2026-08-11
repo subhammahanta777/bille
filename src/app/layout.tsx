@@ -27,8 +27,8 @@ const inter = Inter({
 export const metadata: Metadata = {
   metadataBase: new URL(env.APP_URL),
   title: {
-    default: "Finvoyce — Make an invoice, free",
-    template: "%s — Finvoyce",
+    default: "finvoyce — Make an invoice, free",
+    template: "%s — finvoyce",
   },
   description:
     "Build a professional invoice in your browser, free — no account needed to start. Pick a look, download the PDF, keep it in a free account when you are ready.",

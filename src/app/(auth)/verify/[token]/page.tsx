@@ -22,10 +22,6 @@ export default async function VerifyEmailPage({ params }: PageProps<"/verify/[to
 
   return (
     <>
-      <div className="mb-xl text-center">
-        <h1 className="font-display text-display-md text-ink">Finvoyce</h1>
-      </div>
-
       <Card padding="lg">
         <h2 className="mb-xxs font-display text-body-strong text-ink">Confirm your email address</h2>
         <p className="mb-md text-body text-ink-muted-80">

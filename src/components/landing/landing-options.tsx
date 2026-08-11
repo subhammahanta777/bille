@@ -27,24 +27,20 @@ const META: Record<LandingOptionKey, { number: string; label: string }> = {
   "signal-room": { number: "04", label: "Halo Grid" },
 };
 
-const BUILDER_COPY: Record<LandingOptionKey, { kicker: string; title: string; body: string }> = {
+const BUILDER_COPY: Record<LandingOptionKey, { title: string; body: string }> = {
   "event-horizon": {
-    kicker: "NO ACCOUNT NEEDED TO START",
     title: "Your next invoice is minutes away.",
-    body: "Add your business and client details, choose a look, and preview the finished PDF as you type. Download when it is ready; save it to Finvoyce when you want to.",
+    body: "Fill in your business and client details. The invoice builds as you type. Create a free account to download the PDF.",
   },
   "paper-trail": {
-    kicker: "OPTION B · DOCUMENT DESK",
     title: "Make it where you can see it.",
     body: "A warm desk treatment makes the form feel tangible, while a simple three-step rail tells first-time visitors exactly where they are going.",
   },
   "soft-power": {
-    kicker: "OPTION C · CONCIERGE FLOW",
     title: "The details, gently organised.",
     body: "A softer shell and clear stage labels reduce the apparent length of the form without hiding any of the controls people need.",
   },
   "signal-room": {
-    kicker: "OPTION D · LIVE CANVAS",
     title: "Build with the numbers in view.",
     body: "The builder is presented as a live financial canvas, with proof points above and the document window capped so empty paper never owns the page.",
   },
@@ -66,23 +62,27 @@ function OptionSwitcher({ active }: { active: LandingOptionKey }) {
   );
 }
 
-function ProductionNav() {
+/**
+ * Shared by `/` and `/pricing`, so the in-page anchors are root-relative (`/#why`)
+ * rather than bare fragments — a bare `#why` on `/pricing` targets nothing.
+ */
+export function ProductionNav() {
   return (
     <header className={styles.productionNav}>
       <Link href="/" className={styles.productionBrand}>finvoyce</Link>
       <nav className={styles.productionLinks} aria-label="Primary navigation">
-        <a href="#why">Why Finvoyce</a>
+        <Link href="/#why">Why finvoyce</Link>
         <Link href="/pricing">Pricing</Link>
       </nav>
       <div className={styles.productionActions}>
         <Link href="/login">Sign in</Link>
-        <a href="#build" className={styles.productionCta}>Create free invoice</a>
+        <Link href="/#build" className={styles.productionCta}>Create free invoice</Link>
       </div>
     </header>
   );
 }
 
-function ProductionFooter() {
+export function ProductionFooter() {
   return (
     <footer className={styles.productionFooter}>
       <b>finvoyce</b>
@@ -93,7 +93,7 @@ function ProductionFooter() {
         <Link href="/refunds">Refunds</Link>
         <Link href="/support">Support</Link>
       </nav>
-      <span>Professional invoices, clear cash flow, data you control.</span>
+      <span>Invoicing software for small businesses.</span>
     </footer>
   );
 }
@@ -107,17 +107,10 @@ function BuildSection({ option, googleEnabled, todayIso }: LandingOptionProps) {
   return (
     <section id="build" className={`${styles.builderSection} ${styles[`builder-${option}`]}`}>
       <div className={styles.builderIntro}>
-        <span>{copy.kicker}</span>
         <h2>{copy.title}</h2>
         <p>{copy.body}</p>
       </div>
-      <ol className={styles.builderSteps} aria-label="Invoice creation steps">
-        <li><b>01</b><span>Your business</span></li>
-        <li><b>02</b><span>Invoice details</span></li>
-        <li><b>03</b><span>Preview &amp; download</span></li>
-      </ol>
       <div className={styles.builderSurface}>
-        <div className={styles.liveChip}><i /> Live invoice</div>
         <InvoiceBuilder googleEnabled={googleEnabled} todayIso={todayIso} compactPreview />
       </div>
     </section>
@@ -130,12 +123,14 @@ function AuraAtlas(props: LandingOptionProps) {
       {props.showSwitcher ? <OptionSwitcher active={props.option} /> : <ProductionNav />}
       <section className={styles.auraHero}>
         <PinkSculpture variant={props.option} />
-        <div className={styles.auraCopy}><span>INVOICING FOR SMALL BUSINESS · FREE TO START</span><h1>Send invoices.<br /><em>See what is paid.</em></h1><p>Create a polished invoice in minutes. Then track every paid, unpaid and overdue balance while keeping control of your data.</p><MagneticCta /></div>
-        <div className={styles.auraPaper}><PaperLighting /></div>
-        <div className={styles.auraChart}><InteractiveWorld variant="aura" /></div>
-        <p className={styles.dragHint}>MOVE OVER THE GLOBE<br />TO EXPLORE RECEIVABLES</p>
+        <div className={styles.auraCopy}><span>Free for one invoice a month.</span><h1>Send invoices.<br /><em>See what is paid.</em></h1><p>Create a polished invoice in minutes. Then track every paid, unpaid and overdue balance while keeping control of your data.</p><MagneticCta /></div>
+        {/* One flow-based rail, not two absolutely-positioned cards racing for the same right edge. */}
+        <div className={styles.auraRail}>
+          <div className={styles.auraPaper}><PaperLighting /></div>
+          <div className={styles.auraChart}><InteractiveWorld variant="aura" /></div>
+        </div>
       </section>
-      <section id="why" className={styles.auraStatement}><span>EVERY DOCUMENT · EVERY PAYMENT · ONE CLEAR VIEW</span><h2>Less time on admin.<br />More time for <em>the work.</em></h2></section>
+      <section id="why" className={styles.auraStatement}><h2>Less time on admin.<br />More time for <em>the work.</em></h2></section>
       <BuildSection {...props} />
       {!props.showSwitcher && <ProductionFooter />}
     </main>

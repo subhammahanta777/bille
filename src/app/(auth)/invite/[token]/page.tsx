@@ -7,7 +7,7 @@ import { AcceptInvitationForm } from "./accept-form";
 
 export const metadata: Metadata = {
   title: "Accept invitation",
-  description: "Join your team on Finvoyce.",
+  description: "Join your team on finvoyce.",
 };
 
 /**
@@ -26,8 +26,7 @@ export default async function InviteAcceptPage({ params }: PageProps<"/invite/[t
   if (!invitation) {
     return (
       <>
-        <Wordmark />
-        <Card padding="lg">
+          <Card padding="lg">
           <h2 className="mb-xs font-display text-body-strong text-ink">This invitation is no longer valid</h2>
           <p className="text-body text-ink-muted-80">
             The link may have expired, already been used, or been revoked. Ask whoever invited you to send a new
@@ -40,9 +39,8 @@ export default async function InviteAcceptPage({ params }: PageProps<"/invite/[t
 
   return (
     <>
-      <Wordmark />
       <Card padding="lg">
-        <h2 className="mb-xxs font-display text-body-strong text-ink">Join Finvoyce</h2>
+        <h2 className="mb-xxs font-display text-body-strong text-ink">Join finvoyce</h2>
         <p className="mb-md text-body text-ink-muted-80">
           You&apos;ve been invited as <strong className="text-ink">{invitation.roleLabel}</strong>. Set a password
           for {invitation.email} to get started.
@@ -50,13 +48,5 @@ export default async function InviteAcceptPage({ params }: PageProps<"/invite/[t
         <AcceptInvitationForm token={token} />
       </Card>
     </>
-  );
-}
-
-function Wordmark() {
-  return (
-    <div className="mb-xl text-center">
-      <h1 className="font-display text-display-md text-ink">Finvoyce</h1>
-    </div>
   );
 }
