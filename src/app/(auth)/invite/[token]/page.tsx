@@ -7,7 +7,7 @@ import { AcceptInvitationForm } from "./accept-form";
 
 export const metadata: Metadata = {
   title: "Accept invitation",
-  description: "Join your team on Bille.",
+  description: "Join your team on Finvoyce.",
 };
 
 /**
@@ -42,7 +42,7 @@ export default async function InviteAcceptPage({ params }: PageProps<"/invite/[t
     <>
       <Wordmark />
       <Card padding="lg">
-        <h2 className="mb-xxs font-display text-body-strong text-ink">Join Bille</h2>
+        <h2 className="mb-xxs font-display text-body-strong text-ink">Join Finvoyce</h2>
         <p className="mb-md text-body text-ink-muted-80">
           You&apos;ve been invited as <strong className="text-ink">{invitation.roleLabel}</strong>. Set a password
           for {invitation.email} to get started.
@@ -56,7 +56,7 @@ export default async function InviteAcceptPage({ params }: PageProps<"/invite/[t
 function Wordmark() {
   return (
     <div className="mb-xl text-center">
-      <h1 className="font-display text-display-md text-ink">Bille</h1>
+      <h1 className="font-display text-display-md text-ink">Finvoyce</h1>
     </div>
   );
 }

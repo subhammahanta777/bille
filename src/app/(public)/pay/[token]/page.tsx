@@ -108,7 +108,7 @@ export default async function PublicDocumentPage({ params }: PageProps<"/pay/[to
       */}
       <div className="border-t border-hairline pb-xl pt-lg text-center">
         <p className="text-caption text-ink-muted-80">
-          This invoice was made with Bille.{" "}
+          This invoice was made with Finvoyce.{" "}
           <TextLink href="/" prefetch={false}>
             Make your own, free →
           </TextLink>

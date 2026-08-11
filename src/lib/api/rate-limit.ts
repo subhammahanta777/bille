@@ -2,7 +2,7 @@ import "server-only";
 
 /**
  * A fixed-window throttle per API token, same shape as
- * `src/lib/auth/rate-limit.ts`'s login throttle and for the same reason: Bille
+ * `src/lib/auth/rate-limit.ts`'s login throttle and for the same reason: Finvoyce
  * is a self-hosted single-node app, so an in-process `Map` is the whole
  * mechanism and a shared Redis counter would only add a second failure mode.
  * Not the same module, though — the key space (token id, not email/IP) and the

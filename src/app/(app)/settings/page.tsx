@@ -138,7 +138,7 @@ export default async function SettingsPage() {
           />
           <p className="mt-md max-w-[64ch] text-body text-ink-muted-80">
             Configure document delivery and reminders under <TextLink href="/settings/email">email delivery</TextLink>.
-            Account verification, invitations, and password resets use Bille&apos;s platform mail service.
+            Account verification, invitations, and password resets use Finvoyce&apos;s platform mail service.
           </p>
         </Card>
       </div>

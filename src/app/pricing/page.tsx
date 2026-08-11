@@ -10,7 +10,7 @@ import { businesses } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 export const metadata: Metadata = {
-  title: "Pricing — Bille",
+  title: "Pricing",
   description: "Free for one invoice a month. $1 a month for unlimited. No trial, no card to start.",
 };
 
@@ -39,7 +39,7 @@ export default async function PricingPage() {
     <div className="flex min-h-screen flex-col bg-canvas">
       <header className="mx-auto flex w-full max-w-[840px] items-center justify-between px-lg pt-lg">
         <Link href="/" className="font-display text-body-strong text-ink">
-          Bille
+          Finvoyce
         </Link>
         {user ? (
           <Link href="/dashboard" className="text-caption text-action">

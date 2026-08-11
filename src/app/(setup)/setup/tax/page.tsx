@@ -6,7 +6,7 @@ import { requireWizardAccess } from "@/lib/accounts/setup";
 import { StepShell } from "../step-shell";
 import { TaxForm } from "./tax-form";
 
-export const metadata: Metadata = { title: "Tax — Bille setup" };
+export const metadata: Metadata = { title: "Tax · Setup" };
 
 export default async function SetupTaxPage() {
   await requireWizardAccess();

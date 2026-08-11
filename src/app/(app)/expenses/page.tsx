@@ -252,7 +252,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
       {multiCurrency ? (
         <p className="mt-md text-caption text-ink-muted-48">
           This period contains more than one currency. Totals are reported per currency —
-          Bille holds no exchange rates and will not add them together.
+          Finvoyce holds no exchange rates and will not add them together.
         </p>
       ) : null}
     </>

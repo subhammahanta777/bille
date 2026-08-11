@@ -1,5 +1,5 @@
 /**
- * The Bille design-system primitives, encoding DESIGN-apple.md.
+ * The Finvoyce design-system primitives, encoding DESIGN-apple.md.
  * See ./README.md for the component-key mapping and usage rules.
  */
 export { cn, type ClassValue } from "./cn";

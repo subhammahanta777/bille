@@ -199,7 +199,7 @@ describe("resolveSystemEmailConfig — the platform's own transport, never a per
       SYSTEM_SMTP_PORT: "465",
       SYSTEM_SMTP_USERNAME: "info@finvoyce.com",
       SYSTEM_SMTP_PASSWORD: "secret",
-      SYSTEM_MAIL_FROM_NAME: "Bille",
+      SYSTEM_MAIL_FROM_NAME: "Finvoyce",
       SYSTEM_MAIL_FROM_ADDRESS: "info@finvoyce.com",
     });
     expect(isSmtpConfigured(config)).toBe(true);
@@ -211,7 +211,7 @@ describe("resolveSystemEmailConfig — the platform's own transport, never a per
       password: "secret",
       allowInvalidCertificate: false,
     });
-    expect(config.from).toEqual({ name: "Bille", address: "info@finvoyce.com" });
+    expect(config.from).toEqual({ name: "Finvoyce", address: "info@finvoyce.com" });
     expect(config.sources.smtp).toBe("environment");
     expect(config.sources.from).toBe("environment");
   });

@@ -7,7 +7,7 @@ import { DOCUMENT_TYPE_META, DOCUMENT_TYPES } from "@/lib/documents/types";
 
 import { StepShell } from "../step-shell";
 
-export const metadata: Metadata = { title: "Numbering — Bille setup" };
+export const metadata: Metadata = { title: "Numbering · Setup" };
 
 /**
  * Numbering needs no setup at all — `getNumberingSchemes()` already falls

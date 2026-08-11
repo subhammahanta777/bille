@@ -79,7 +79,7 @@ describe("sendEmail — system vs per-business config resolution", () => {
     process.env.SYSTEM_SMTP_SECURE = "true";
     process.env.SYSTEM_SMTP_USERNAME = "info@finvoyce.com";
     process.env.SYSTEM_SMTP_PASSWORD = "system-pass";
-    process.env.SYSTEM_MAIL_FROM_NAME = "Bille";
+    process.env.SYSTEM_MAIL_FROM_NAME = "Finvoyce";
     process.env.SYSTEM_MAIL_FROM_ADDRESS = "info@finvoyce.com";
     delete process.env.RESEND_API_KEY;
   });
@@ -164,7 +164,7 @@ describe("sendEmail — system vs per-business config resolution", () => {
     expect(deliverViaResend).toHaveBeenCalledWith(
       "re_key",
       expect.objectContaining({
-        from: "Bille <info@finvoyce.com>",
+        from: "Finvoyce <info@finvoyce.com>",
         replyTo: "business@example.test",
       }),
     );

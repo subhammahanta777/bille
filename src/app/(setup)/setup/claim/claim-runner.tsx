@@ -190,7 +190,7 @@ export function ClaimRunner({ verified }: { verified: boolean }) {
           </p>
           <p className="mx-auto mt-sm max-w-[48ch] text-caption text-ink-muted-48">
             Started one in a different window or a private tab? An invoice is saved in the browser
-            where you built it — open Bille there and press Download again to finish it.
+            where you built it — open Finvoyce there and press Download again to finish it.
           </p>
           <ButtonLink href={next.href} className="mt-lg">
             {next.label}

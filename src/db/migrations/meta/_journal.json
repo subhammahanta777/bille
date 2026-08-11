@@ -50,6 +50,13 @@
       "when": 1786381512308,
       "tag": "0006_strange_yellowjacket",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1786467912308,
+      "tag": "0007_rebrand_default_theme",
+      "breakpoints": true
     }
   ]
 }

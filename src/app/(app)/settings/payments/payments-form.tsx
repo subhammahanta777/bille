@@ -22,7 +22,7 @@ import { emptySettingsState } from "@/lib/settings/schema";
  *
  * **This screen never asks for a credential.** §5 is explicit that "where
  * sensitive financial credentials are involved, the user must enter these
- * themselves", so what Bille stores is the *instructions a client needs in order
+ * themselves", so what Finvoyce stores is the *instructions a client needs in order
  * to pay* — an account number that is already printed on every invoice, a PayPal
  * address, a sentence about the card link. Gateway secrets, API keys and card
  * numbers belong in the provider's own dashboard and there is deliberately
@@ -52,7 +52,7 @@ export interface PaymentsFormProps {
 
 const METHOD_HINTS: Record<PaymentMethodFlag, string> = {
   acceptsBankTransfer: "Prints the account details below on the document.",
-  acceptsCard: "Prints your card instructions — Bille never handles the card itself.",
+  acceptsCard: "Prints your card instructions — Finvoyce never handles the card itself.",
   acceptsPaypal: "Prints the PayPal address you give below.",
   acceptsCash: "Prints “cash accepted” with no further detail.",
   acceptsCheque: "Prints “cheque accepted”; say who to make it payable to below.",
@@ -191,7 +191,7 @@ export function PaymentsForm({ values, flags, canEdit }: PaymentsFormProps) {
           </fieldset>
 
           <p className="mt-md max-w-[62ch] rounded-sm border border-hairline bg-canvas-parchment px-sm py-xs text-caption text-ink-muted-80">
-            Bille stores instructions, never credentials. There is no field here for a card
+            Finvoyce stores instructions, never credentials. There is no field here for a card
             number, a gateway secret or an API key, and there never will be — those stay in your
             provider&rsquo;s own dashboard, which is the only place that should hold them.
           </p>

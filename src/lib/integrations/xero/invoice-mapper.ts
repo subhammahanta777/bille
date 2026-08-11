@@ -1,5 +1,5 @@
 /**
- * Bille invoice -> Xero `Invoice`.
+ * Finvoyce invoice -> Xero `Invoice`.
  *
  * Pure: takes the already-resolved Xero contact id and tax-type lookup and
  * returns a plain object, so it is testable without a network call.
@@ -9,7 +9,7 @@
  * no match falls back to `"NONE"` with the exact tax amount sent as an
  * override, so the invoice total is always right even when the percentage
  * label does not exist in the destination org. Upgrade path: let the owner
- * map Bille rates to Xero tax types explicitly once there is a settings screen
+ * map Finvoyce rates to Xero tax types explicitly once there is a settings screen
  * for it.
  */
 

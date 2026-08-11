@@ -14,7 +14,7 @@ export default function RequestResetPage() {
   return (
     <>
       <div className="mb-xl text-center">
-        <h1 className="font-display text-display-md text-ink">Bille</h1>
+        <h1 className="font-display text-display-md text-ink">Finvoyce</h1>
       </div>
 
       <Card padding="lg">

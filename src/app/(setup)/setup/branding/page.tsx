@@ -7,7 +7,7 @@ import { listThemes } from "@/lib/settings/queries";
 import { StepShell } from "../step-shell";
 import { BrandingForm } from "./branding-form";
 
-export const metadata: Metadata = { title: "Logo and theme — Bille setup" };
+export const metadata: Metadata = { title: "Logo and theme · Setup" };
 
 export default async function SetupBrandingPage() {
   await requireWizardAccess();

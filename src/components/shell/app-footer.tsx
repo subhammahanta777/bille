@@ -44,7 +44,7 @@ export function AppFooter() {
 
         <div className="mt-xl border-t border-hairline pt-lg">
           <p className="text-fine-print text-ink-muted-48">
-            Bille — self-hosted invoicing and business management. Copyright {year}. All amounts are
+            Finvoyce — self-hosted invoicing and business management. Copyright {year}. All amounts are
             shown in the currency recorded on each document.
           </p>
         </div>

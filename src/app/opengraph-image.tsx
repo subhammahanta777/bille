@@ -16,7 +16,7 @@ import { ImageResponse } from "next/og";
  */
 
 export const runtime = "edge";
-export const alt = "Bille — make an invoice, free";
+export const alt = "Finvoyce — make an invoice, free";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -35,7 +35,7 @@ export default function OpengraphImage() {
         }}
       >
         <div style={{ fontSize: 44, fontWeight: 600, color: "#1d1d1f", letterSpacing: "-0.02em" }}>
-          Bille
+          Finvoyce
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>

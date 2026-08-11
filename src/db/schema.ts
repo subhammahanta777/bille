@@ -1,5 +1,5 @@
 /**
- * Bille database schema.
+ * Finvoyce database schema.
  *
  * Conventions that every other module depends on — please read before querying:
  *

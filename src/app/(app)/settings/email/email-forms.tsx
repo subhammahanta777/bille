@@ -77,7 +77,7 @@ export function SmtpForm({ canEdit, lockedByEnv, values, hasStoredPassword }: Sm
     <Card>
       <CardHeader
         title="SMTP server"
-        description="Optional business SMTP for client documents and reminders. Bille account emails use the platform service."
+        description="Optional business SMTP for client documents and reminders. Finvoyce account emails use the platform service."
       />
 
       {lockedByEnv ? (

@@ -312,7 +312,7 @@ export async function DocumentListView({
 
       {multiCurrency ? (
         <p className="mt-md text-caption text-ink-muted-48">
-          This list contains more than one currency. Totals are reported per currency — Bille
+          This list contains more than one currency. Totals are reported per currency — Finvoyce
           holds no exchange rates and will not add them together.
         </p>
       ) : null}

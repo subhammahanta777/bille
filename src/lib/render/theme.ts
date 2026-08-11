@@ -99,7 +99,7 @@ export const DEFAULT_PAGE: RenderThemePage = {
  */
 export const DEFAULT_RENDER_THEME: RenderTheme = {
   id: null,
-  name: "Bille Default",
+  name: "Finvoyce Default",
   layoutTemplateKey: "classic",
   colors: {
     primary: "#0066cc",

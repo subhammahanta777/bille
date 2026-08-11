@@ -10,7 +10,7 @@ import { env } from "@/env";
  * and self-serve owner signup (`createOwnerAction` in
  * `@/lib/accounts/setup-actions`).
  *
- * In-process and in-memory on purpose. Bille is a self-hosted single-node
+ * In-process and in-memory on purpose. Finvoyce is a self-hosted single-node
  * application (one Next.js server, one Postgres, one Redis); a shared Redis
  * counter would buy nothing here except another failure mode, and the state it
  * protects — "how many times has this been attempted in the last N minutes" —

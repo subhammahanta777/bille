@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { invoiceQuotaStatus } from "@/lib/billing/plan";
 
 export const metadata: Metadata = {
-  title: "Plan and billing — Bille",
+  title: "Plan and billing",
   description: "Your plan, this month's usage, and how to upgrade.",
 };
 

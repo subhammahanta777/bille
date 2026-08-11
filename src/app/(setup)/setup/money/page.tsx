@@ -6,7 +6,7 @@ import { requireWizardAccess } from "@/lib/accounts/setup";
 import { StepShell } from "../step-shell";
 import { MoneyForm } from "./money-form";
 
-export const metadata: Metadata = { title: "Currency — Bille setup" };
+export const metadata: Metadata = { title: "Currency · Setup" };
 
 export default async function SetupMoneyPage() {
   await requireWizardAccess();

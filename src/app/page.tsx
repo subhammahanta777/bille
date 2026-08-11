@@ -8,7 +8,7 @@ import { getSession } from "@/lib/auth";
 import { todayIso } from "@/lib/documents/types";
 
 export const metadata: Metadata = {
-  title: "Bille — Self-hosted invoicing and business management",
+  title: "Finvoyce — Self-hosted invoicing and business management",
   description:
     "Build an invoice free, no account needed — then keep it: professional invoices with paid, unpaid and overdue tracking, recurring billing, clients, products and expenses, self-hosted.",
 };
@@ -71,7 +71,7 @@ export default async function LandingPage({ searchParams }: PageProps<"/">) {
         */}
         <section className="flex flex-col items-center px-lg pt-lg pb-md text-center">
           <div className="flex w-full max-w-[1360px] items-center justify-between">
-            <span className="font-display text-body-strong text-ink">Bille</span>
+            <span className="font-display text-body-strong text-ink">Finvoyce</span>
             {/*
               Both secondary: the primary action on this page is the builder's
               own "Download this invoice", and a filled pill up here would
@@ -135,8 +135,15 @@ export default async function LandingPage({ searchParams }: PageProps<"/">) {
         </section>
       </main>
 
-      <footer className="bg-canvas-parchment px-lg py-lg text-center text-fine-print text-ink-muted-48">
-        Bille — self-hosted invoicing and business management.
+      <footer className="flex flex-col items-center gap-xs bg-canvas-parchment px-lg py-lg text-center text-fine-print text-ink-muted-48">
+        <nav className="flex flex-wrap items-center justify-center gap-x-md gap-y-xxs">
+          <a href="/pricing" className="hover:text-ink">Pricing</a>
+          <a href="/terms" className="hover:text-ink">Terms</a>
+          <a href="/privacy" className="hover:text-ink">Privacy</a>
+          <a href="/refunds" className="hover:text-ink">Cancellation &amp; Refund</a>
+          <a href="/support" className="hover:text-ink">Support</a>
+        </nav>
+        <span>Finvoyce — self-hosted invoicing and business management.</span>
       </footer>
     </div>
   );

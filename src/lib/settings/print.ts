@@ -211,7 +211,7 @@ export function paymentBlock(input: PaymentFields): PaymentBlock {
 /**
  * Configuration a switched-on method is still missing, phrased as a warning.
  *
- * Bille never asks for gateway credentials — §5 is explicit that "where
+ * Finvoyce never asks for gateway credentials — §5 is explicit that "where
  * sensitive financial credentials are involved, the user must enter these
  * themselves" — so the only thing it can check is whether the *instructions* a
  * client needs in order to pay are actually present.
