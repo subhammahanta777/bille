@@ -35,6 +35,7 @@ import {
 import { requirePermission, ResourceNotFoundError } from "@/lib/auth";
 import { record as recordAudit } from "@/lib/audit/log";
 import { documentHref } from "@/lib/clients/format";
+import { logWithReference, withReference } from "@/lib/errors/reference";
 import { allocateNumber } from "@/lib/documents/numbering";
 import { queueEmail } from "@/lib/email/queue";
 import { add } from "@/lib/money/money";
@@ -310,20 +311,46 @@ export async function generateDueInvoicesForBusinessId(businessId: string): Prom
 export async function generateRecurringNowAction(
   recurringInvoiceId: string,
 ): Promise<GenerationResult> {
+  // Outside the try on purpose: an authorization failure must keep throwing so
+  // the framework can redirect to sign-in. Only the generation itself is caught.
   const user = await requirePermission("create_document");
   if (!isUuid(recurringInvoiceId)) throw new Error("Unknown recurring invoice.");
 
-  const documentId = await db.transaction((tx) =>
-    generateOne(tx, recurringInvoiceId, user.id, user.businessId, { force: true }),
-  );
+  /*
+   * This whole body used to run uncaught. A throw from `generateOne` — a bad
+   * definition, a database error — escaped the action, hit the Server
+   * Components error boundary and replaced the *entire page* with "Something
+   * went wrong", for a failure that belongs to one row's button. React reported
+   * it as the deliberately-opaque error 441, so the operator got a page-level
+   * failure with no way to tell what broke.
+   *
+   * Returning a message instead keeps the failure where the user clicked: the
+   * caller already renders `result.message` inline in an `aria-live` region.
+   */
+  let documentId: string | null;
+  try {
+    documentId = await db.transaction((tx) =>
+      generateOne(tx, recurringInvoiceId, user.id, user.businessId, { force: true }),
+    );
 
-  if (documentId) {
-    await recordAudit({
-      entityType: "documents",
-      entityId: documentId,
-      action: "created",
-      summary: "Generated on demand from a recurring definition.",
-    });
+    if (documentId) {
+      await recordAudit({
+        entityType: "documents",
+        entityId: documentId,
+        action: "created",
+        summary: "Generated on demand from a recurring definition.",
+      });
+    }
+  } catch (error) {
+    const reference = logWithReference(
+      `Recurring generation failed for definition ${recurringInvoiceId}`,
+      error,
+    );
+    return {
+      generated: 0,
+      documentIds: [],
+      message: withReference("That could not be generated. Nothing was saved or sent.", reference),
+    };
   }
 
   refresh();

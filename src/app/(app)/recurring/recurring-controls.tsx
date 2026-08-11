@@ -63,8 +63,17 @@ export function RecurringRowActions({
           disabled={pending}
           onClick={() =>
             startTransition(async () => {
-              const result = await generateRecurringNowAction(recurringInvoiceId);
-              setMessage(result.message);
+              // The action returns its own failure message rather than
+              // throwing, but a rejection that escapes a transition still
+              // reaches the error boundary and replaces the whole page — which
+              // is what this row's button did in production. One row's action
+              // failing must never cost the page.
+              try {
+                const result = await generateRecurringNowAction(recurringInvoiceId);
+                setMessage(result.message);
+              } catch {
+                setMessage("That could not be generated. Nothing was saved or sent.");
+              }
             })
           }
         >
@@ -75,8 +84,12 @@ export function RecurringRowActions({
           disabled={pending}
           onClick={() =>
             startTransition(async () => {
-              await setRecurringActiveAction(recurringInvoiceId, !isActive);
-              setMessage(isActive ? "Paused." : "Resumed.");
+              try {
+                await setRecurringActiveAction(recurringInvoiceId, !isActive);
+                setMessage(isActive ? "Paused." : "Resumed.");
+              } catch {
+                setMessage("That could not be changed. Nothing was saved.");
+              }
             })
           }
         >
