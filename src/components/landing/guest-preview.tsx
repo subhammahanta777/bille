@@ -29,8 +29,14 @@ const PAGE_HEIGHT_PX = 1123;
 /** Long enough that a burst of typing is one request, short enough to feel live. */
 const DEBOUNCE_MS = 150;
 
-/** How long to wait out a 429 before trying again on the visitor's behalf. */
+/** How long to wait out the first 429 before trying again on the visitor's behalf. */
 const BUSY_RETRY_MS = 4000;
+
+/** Ceiling on the doubling below, so a long outage settles at a minute per tab. */
+const BUSY_RETRY_MAX_MS = 60_000;
+
+/** Consecutive refusals after which this tab stops retrying and says so. */
+const BUSY_RETRY_LIMIT = 5;
 
 export interface GuestPreviewProps {
   draft: GuestDraft;
@@ -45,12 +51,20 @@ export function GuestPreview({ draft, title, compact = false }: GuestPreviewProp
    * be set in lockstep with the fetch — and never gets out of step with it.
    */
   const [rendered, setRendered] = React.useState<{ payload: string; html: string } | null>(null);
-  /** Epoch ms of the last 429, or 0. A fresh instant per refusal re-arms the retry below. */
-  const [busyAt, setBusyAt] = React.useState(0);
+  /*
+   * Consecutive 429s, stored *with the input they were refused for* — the same
+   * trick as `rendered` above. Deriving the count against the current payload
+   * means a keystroke resets the backoff for free, with no second effect to
+   * keep in step, and a refusal that lands after the payload moved on is
+   * ignored rather than counted against the new input.
+   */
+  const [busy, setBusy] = React.useState<{ payload: string; count: number } | null>(null);
   const [attempt, setAttempt] = React.useState(0);
 
   const payload = React.useMemo(() => JSON.stringify({ draft }), [draft]);
   const stale = rendered?.payload !== payload;
+  const busyCount = busy?.payload === payload ? busy.count : 0;
+  const gaveUp = busyCount >= BUSY_RETRY_LIMIT;
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -70,11 +84,15 @@ export function GuestPreview({ draft, title, compact = false }: GuestPreviewProp
           // so it gets its own state and its own reassuring wording rather than
           // the silence 204 gets.
           if (response.status === 429) {
-            setBusyAt(Date.now());
+            setBusy((prev) =>
+              prev?.payload === payload
+                ? { payload, count: prev.count + 1 }
+                : { payload, count: 1 },
+            );
             return;
           }
 
-          setBusyAt(0);
+          setBusy(null);
 
           // 204 means "that input does not render yet" — mid-word, or a figure
           // the money engine cannot parse. Keep the last good sheet up and stay
@@ -102,29 +120,39 @@ export function GuestPreview({ draft, title, compact = false }: GuestPreviewProp
    * Retry a throttled preview instead of waiting for the next keystroke: a
    * visitor who has finished typing and is looking at a stale sheet would
    * otherwise have to guess that touching a field fixes it.
+   *
+   * The delay doubles per refusal, and after `BUSY_RETRY_LIMIT` this tab stops
+   * asking altogether. A retry that does not back off amplifies the overload
+   * that caused it: every tab holding a 429 would hammer the route on the same
+   * fixed interval for as long as it stayed open, adding load precisely when
+   * the server has none to spare. Giving up is safe because the fetch effect
+   * still fires on `payload`, so any keystroke resets the count and retries.
    */
   React.useEffect(() => {
-    if (busyAt === 0) return;
-    const timer = setTimeout(() => setAttempt((count) => count + 1), BUSY_RETRY_MS);
+    if (busyCount === 0 || gaveUp) return;
+    const delay = Math.min(BUSY_RETRY_MS * 2 ** (busyCount - 1), BUSY_RETRY_MAX_MS);
+    const timer = setTimeout(() => setAttempt((count) => count + 1), delay);
     return () => clearTimeout(timer);
-  }, [busyAt]);
+  }, [busyCount, gaveUp]);
 
-  const status = busyAt > 0
-    ? "The preview is busy right now — nothing you have typed is lost, and the sheet will catch up in a moment."
-    : stale
-      ? "Updating…"
-      /*
-       * Not "matches the PDF you will download" — the authenticated editor can
-       * say that and this cannot. That sheet goes through
-       * `buildEditorRenderModel`, which reads the account's real settings and
-       * branding. This one goes through `buildGuestRenderModel`, which has no
-       * account to read: the downloaded file is rendered later from the rows
-       * the claim writes, so it also carries the payment instructions, bank
-       * details, tax note and signature that come from `settings` — nothing a
-       * brand-new account has, but a returning one does. Close enough to
-       * promise the design; not close enough to promise the bytes.
-       */
-      : "This is how your invoice will look.";
+  const status = gaveUp
+    ? "The preview is still busy. Nothing you have typed is lost — edit any field to try again."
+    : busyCount > 0
+      ? "The preview is busy right now — nothing you have typed is lost, and the sheet will catch up in a moment."
+      : stale
+        ? "Updating…"
+        /*
+         * Not "matches the PDF you will download" — the authenticated editor can
+         * say that and this cannot. That sheet goes through
+         * `buildEditorRenderModel`, which reads the account's real settings and
+         * branding. This one goes through `buildGuestRenderModel`, which has no
+         * account to read: the downloaded file is rendered later from the rows
+         * the claim writes, so it also carries the payment instructions, bank
+         * details, tax note and signature that come from `settings` — nothing a
+         * brand-new account has, but a returning one does. Close enough to
+         * promise the design; not close enough to promise the bytes.
+         */
+        : "This is how your invoice will look.";
 
   const html = rendered?.html ?? null;
 

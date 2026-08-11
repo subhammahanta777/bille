@@ -14,13 +14,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("@/env", () => ({ env: envBag }));
 
-import {
-  SIGNUP_MAX_ATTEMPTS,
-  clearAttempts,
-  consumeAttempt,
-  consumeSignupAttempt,
-  requesterIp,
-} from "./rate-limit";
+import { clearAttempts, consumeAttempt, requesterIp } from "./rate-limit";
 
 function setRequest(opts: { xff?: string; realIp?: string; hops?: number }): void {
   headerBag["x-forwarded-for"] = opts.xff ?? "";
@@ -88,12 +82,9 @@ describe("consumeAttempt", () => {
   });
 });
 
-describe("consumeSignupAttempt", () => {
-  it("throttles repeated signups from the same IP regardless of the email used", () => {
-    const ip = `1.2.3.${Math.floor(Math.random() * 255)}`;
-    for (let i = 0; i < SIGNUP_MAX_ATTEMPTS; i++) {
-      expect(consumeSignupAttempt(ip).allowed).toBe(true);
-    }
-    expect(consumeSignupAttempt(ip).allowed).toBe(false);
-  });
-});
+// `consumeSignupAttempt` and `consumeLoginAttempt` are Postgres-backed (they
+// have to survive the container sleeping — see `./rate-limit.ts`), so their
+// coverage lives in `src/test/integration/durable-rate-limit.spec.ts` where a
+// real database exists. Stubbing the upsert here would only test the stub: the
+// whole correctness argument is that the `on conflict do update` is atomic,
+// which is a property of Postgres, not of this module.

@@ -13,7 +13,7 @@
  */
 
 import * as React from "react";
-import puppeteer, { type Browser } from "puppeteer";
+import puppeteer, { type Browser, type Page } from "puppeteer";
 
 import { DocumentSheet } from "./document-template";
 import { documentFileTitle } from "./format";
@@ -136,6 +136,29 @@ async function getBrowser(): Promise<Browser> {
   }
 }
 
+/**
+ * Runs `work` on a fresh tab of the shared browser, closing it afterwards.
+ *
+ * Exported because this is not the only Puppeteer pipeline in the application:
+ * `src/lib/export/pdf.ts` renders the single-document export and used to launch
+ * a browser of its own. On the free-tier instance this deploys to (render.yaml:
+ * `plan: free`, 512 MB) a second Chromium is most of the container, so both
+ * pipelines now go through here and share one.
+ *
+ * The 15s default bounds every CDP call `work` makes — the page has nothing to
+ * fetch, so anything approaching it is a wedged tab, not a slow one.
+ */
+export async function withRenderPage<T>(work: (page: Page) => Promise<T>): Promise<T> {
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+  try {
+    page.setDefaultTimeout(15_000);
+    return await work(page);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 /** Closes the shared browser. For tests and graceful shutdown only. */
 export async function closeRenderBrowser(): Promise<void> {
   const current = browserPromise;
@@ -161,23 +184,24 @@ export class RenderBusyError extends Error {
 
 // ponytail: a bare in-flight count, not a queue — over the ceiling the caller
 // is turned away rather than parked behind a tab it will wait on for as long
-// as the protocol timeout allows. Each concurrent render is a live Chromium
-// tab laying out a full document, and this ships to one free-tier instance
-// (render.yaml: `plan: free`, shared CPU, 512 MB) where a handful of them is
-// already the whole container. Four leaves room for the app itself. A
-// deployment with real headroom wants a bounded queue with a wait timeout, so
-// a burst is slow instead of refused; that is a different piece of code.
-const MAX_CONCURRENT_PDFS = 4;
+// as the protocol timeout allows. Every concurrent render is now a tab in the
+// one shared browser rather than a browser of its own, but a tab laying out a
+// full document is still real memory, and this ships to one free-tier instance
+// (render.yaml: `plan: free`, shared CPU, 512 MB) that only affords a couple of
+// them alongside the app itself. A deployment with real headroom wants a
+// bounded queue with a wait timeout, so a burst is slow instead of refused;
+// that is a different piece of code.
+const MAX_CONCURRENT_PDFS = 2;
 let inFlightPdfs = 0;
 
 /**
  * Runs `work` inside the process-wide PDF budget, or refuses.
  *
  * Exported because this is not the only Puppeteer pipeline in the application:
- * `src/lib/export/pdf.ts` launches its own browser for the bulk document
- * export. A ceiling that only one of the two respects is not a ceiling — the
- * container can still be filled by the path that does not check. Every caller
- * that starts a Chromium render goes through here.
+ * `src/lib/export/pdf.ts` renders the single-document export. A ceiling that
+ * only one of the two respects is not a ceiling — the container can still be
+ * filled by the path that does not check. Every caller that starts a Chromium
+ * render goes through here.
  *
  * Checked and claimed with no `await` in between, which is the whole reason a
  * plain counter is safe: nothing else can interleave between the two.
@@ -206,13 +230,7 @@ export async function renderDocumentPdf(
 ): Promise<Buffer> {
   return withRenderSlot(async () => {
     const html = await renderDocumentPrintHtml(model, options);
-    const browser = await getBrowser();
-    const page = await browser.newPage();
-    try {
-      // Bounds `setContent` below, which would otherwise sit on Puppeteer's
-      // 30s default while holding a slot. The page has nothing to fetch, so
-      // anything approaching this is a wedged tab, not a slow one.
-      page.setDefaultTimeout(15_000);
+    return withRenderPage(async (page) => {
       // No network requests to wait for — the logo is an inlined `data:` URI,
       // which `buildLogo` in `./view.ts` enforces rather than assumes — so
       // "load" (image decode included) is enough, and it is also the widest
@@ -221,8 +239,6 @@ export async function renderDocumentPdf(
       await page.emulateMediaType("print");
       const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
       return Buffer.from(pdf);
-    } finally {
-      await page.close().catch(() => {});
-    }
+    });
   });
 }

@@ -51,7 +51,7 @@ const SERVICES_HINT =
   "The integration suite talks to the real services — start them with " +
   "`docker compose up -d` and copy .env.example to .env.local.";
 
-function requireUrl(name: "DATABASE_URL" | "REDIS_URL"): string {
+function requireUrl(name: "DATABASE_URL"): string {
   return requireEnv(name, SERVICES_HINT);
 }
 
@@ -68,8 +68,6 @@ process.env[PRESERVED_DEVELOPMENT_URL_KEY] ??= requireUrl("DATABASE_URL");
 
 /** The developer's own database. Read to derive the test URL; never written to. */
 export const developmentDatabaseUrl = requireEnv(PRESERVED_DEVELOPMENT_URL_KEY, SERVICES_HINT);
-
-export const redisUrl = requireUrl("REDIS_URL");
 
 function databaseNameOf(url: string): string {
   return new URL(url).pathname.replace(/^\//, "");

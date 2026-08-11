@@ -10,13 +10,21 @@
 # generation) has no Linux ARM64 build at all, only x86_64 — see the ARM64
 # note at the top of the root Dockerfile for the full story.
 #
-# Database and Redis are NOT defined here. Render's own free-tier Postgres/Key
-# Value offerings have retention limits that don't suit a business's live
-# financial records — Neon (Postgres) and Upstash (Redis) are used instead,
-# both external, both free-tier, neither requiring a card at signup as of
-# when this was written (verify current policy at signup — these things
-# change). Their connection strings are entered as manual env vars below
-# (`sync: false`), never committed to this file or the repo.
+# The database is NOT defined here. Render's own free-tier Postgres has
+# retention limits that don't suit a business's live financial records — Neon
+# is used instead, external and free-tier. Its connection string is entered as
+# a manual env var below (`sync: false`), never committed to this file.
+#
+# There is no Redis any more. This app used BullMQ against Upstash for
+# background work; that pairing was a mistake and was removed. Upstash meters
+# every Redis command, and BullMQ's idle polling alone (a blocking poll per
+# worker every ~5s, plus a stalled-job check every 30s, times three workers)
+# consumed a 500,000-command monthly allowance without processing a single
+# job. Worse, the workers were started from the *web* service, which this plan
+# sleeps after ~15 minutes of no traffic — so the daily jobs they existed to
+# run largely never fired. Background work is now a `cron` service (below)
+# POSTing to `/api/cron`, which both wakes the container and costs nothing to
+# wait.
 
 services:
   - type: web
@@ -41,11 +49,25 @@ services:
       # Neon connection string, e.g. postgresql://user:pass@ep-xxxx.region.aws.neon.tech/dbname?sslmode=require
       - key: DATABASE_URL
         sync: false
-      # Upstash Redis — the TCP/TLS connection string (rediss://...), NOT
-      # Upstash's REST API URL. BullMQ talks real Redis protocol over TCP; the
-      # REST endpoint will not work here. See docs/deployment-render.md.
-      - key: REDIS_URL
+      # Shared secret for the /api/cron endpoint the cron service below calls.
+      # Generate with `openssl rand -hex 32`. MUST match the value set on the
+      # cron service. Unset (or under 16 chars) means /api/cron answers 404 and
+      # NO background work runs at all — no recurring invoices, no payment
+      # reminders, no retry of failed email.
+      - key: CRON_SECRET
         sync: false
+      # Signing key for public /pay/<token> links. SET THIS — do not leave it
+      # blank. Unset, the key is derived from DATABASE_URL + REDIS_URL, which
+      # means rotating the Neon password (or removing the now-unused REDIS_URL)
+      # silently invalidates every link already sent to a client. Generate with
+      # `openssl rand -hex 32`. Once set, it must never change.
+      - key: PUBLIC_LINK_SECRET
+        sync: false
+      # REDIS_URL is deliberately absent: nothing connects to Redis any more.
+      # If this deployment already has one set, leave it — `PUBLIC_LINK_SECRET`
+      # falls back to deriving its key from DATABASE_URL + REDIS_URL, so
+      # removing it would invalidate every /pay/<token> link already sent to a
+      # client. Set PUBLIC_LINK_SECRET explicitly first, then it can go.
       # Fill in once you know it: Render assigns https://bille-<hash>.onrender.com
       # on first deploy, or your own domain if you attach one afterward. Used
       # to build links in emails and PDFs — see src/env.ts.
@@ -137,25 +159,41 @@ services:
         sync: false
 
   # ---------------------------------------------------------------------------
-  # Background worker (recurring invoices, payment reminders) — NOT YET READY.
-  # As of when this file was written there is no worker entrypoint script and
-  # no `ioredis`/BullMQ-worker dependency committed to the repo yet (that work
-  # is still in progress). Uncomment and fill in `dockerCommand` once
-  # `src/workers/**` (or equivalent) exists — same image as the web service,
-  # different start command, its own DATABASE_URL/REDIS_URL env vars (can
-  # reuse the same Neon/Upstash instances as the web service).
+  # Background jobs — NOT defined here, on purpose.
+  #
+  # Recurring invoices, payment reminders and email retries all run from
+  # `POST /api/cron` (src/app/api/cron/route.ts). Something has to call it
+  # hourly. Render's own `cron` service type would work, but it is NOT covered
+  # by the free plan — cron jobs bill per minute with a ~$1/month minimum
+  # (render.com/docs/cronjobs). Since the entire point of this deployment is
+  # zero cost, the scheduler lives in GitHub Actions instead:
+  #
+  #   .github/workflows/cron.yml
+  #
+  # Set these on the GitHub repo (Settings -> Secrets and variables -> Actions):
+  #   secret    CRON_SECRET   same value as the web service's CRON_SECRET
+  #   variable  APP_URL       https://bille-<hash>.onrender.com  (no trailing /)
+  #
+  # If you would rather pay the ~$1/month for Render's own scheduler — worth
+  # it if you need reliable on-the-hour timing, since GitHub's scheduled
+  # workflows are best-effort and get delayed under load — add a service here:
+  #
+  #   - type: cron
+  #     name: bille-cron
+  #     runtime: docker
+  #     dockerfilePath: ./Dockerfile
+  #     dockerContext: .
+  #     plan: starter          # NOT free — cron is a billed service type
+  #     region: singapore
+  #     schedule: "0 * * * *"
+  #     dockerCommand: >-
+  #       node -e "fetch(process.env.APP_URL.replace(/\/+$/,'')+'/api/cron',{method:'POST',headers:{authorization:'Bearer '+process.env.CRON_SECRET}}).then(async r=>{console.log(r.status,await r.text());if(!r.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})"
+  #     envVars:
+  #       - key: APP_URL
+  #         sync: false
+  #       - key: CRON_SECRET
+  #         sync: false
+  #
+  # Use ONE of the two. Running both just doubles the ticks — harmless, since
+  # every job is idempotent and advisory-lock guarded, but pointless.
   # ---------------------------------------------------------------------------
-  # - type: worker
-  #   name: bille-worker
-  #   runtime: docker
-  #   dockerfilePath: ./Dockerfile
-  #   dockerContext: .
-  #   dockerCommand: node path/to/worker-entrypoint.js
-  #   plan: free
-  #   envVars:
-  #     - key: NODE_ENV
-  #       value: production
-  #     - key: DATABASE_URL
-  #       sync: false
-  #     - key: REDIS_URL
-  #       sync: false

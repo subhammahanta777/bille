@@ -68,7 +68,7 @@ export async function loginAction(
   // Throttle on address *and* source so one noisy network cannot lock out a
   // colleague, and one attacker cannot spray a single address from many IPs.
   const throttleKey = `${await requesterIp()}:${email}`;
-  const limit = consumeLoginAttempt(throttleKey);
+  const limit = await consumeLoginAttempt(throttleKey);
   if (!limit.allowed) {
     const minutes = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
     return {
@@ -89,7 +89,7 @@ export async function loginAction(
     };
   }
 
-  clearLoginAttempts(throttleKey);
+  await clearLoginAttempts(throttleKey);
 
   await createSession(result.user.id);
   await recordLogin(result.user.id);

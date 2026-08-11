@@ -1,4 +1,4 @@
-# Deploying Bille: Render + Neon + Upstash (no credit card required)
+# Deploying Bille: Render + Neon (no credit card required)
 
 This is the active deployment path — chosen specifically because none of the
 three providers below require a credit card to use their free tier (verify
@@ -51,22 +51,28 @@ was written. Do them in any order; they don't depend on each other.
    Copy it — this is your `DATABASE_URL`. Keep the `?sslmode=require` suffix;
    Neon requires TLS.
 
-### Upstash (Redis)
+### Redis — not needed
 
-1. Sign up at [upstash.com](https://upstash.com).
-2. Create a Redis database (their core "Redis" product — real Redis protocol
-   over TCP, not their separate REST-only offering).
-3. On the database's detail page, find the **TCP connection string** — it
-   looks like:
-   ```
-   rediss://default:<password>@<host>.upstash.io:<port>
-   ```
-   **This is the one you want.** Upstash also shows a REST API URL
-   (`https://...upstash.io`) on the same page — do not use that one here.
-   BullMQ (which Bille uses for scheduled jobs) talks real Redis protocol via
-   `ioredis`, not HTTP, so only the `rediss://` TCP string works. This is the
-   single most common mistake when wiring Upstash into a BullMQ app — worth
-   double-checking before moving on.
+Earlier versions of this guide had you create an Upstash Redis for BullMQ.
+**Don't.** That pairing was removed, and it is worth understanding why before
+anyone reintroduces it:
+
+- Upstash bills **per command**. BullMQ workers *poll* — a blocking read that
+  times out and re-issues every few seconds, plus a stalled-job check every 30
+  seconds, per worker. Three idle workers consumed a 500,000-command monthly
+  allowance without processing a single job.
+- The workers ran inside the web service, which Render's free plan **sleeps**
+  after ~15 minutes of no traffic. So the daily jobs they existed to run
+  largely never fired anyway.
+
+Background work now runs from `POST /api/cron` (see below) against Postgres.
+Nothing in the app opens a Redis connection.
+
+If you already have `REDIS_URL` set on a live deployment, **leave it there**
+until you have set `PUBLIC_LINK_SECRET` explicitly — the public-link signing
+key falls back to deriving itself from `DATABASE_URL` + `REDIS_URL`, so
+removing the variable would invalidate every `/pay/<token>` link already sent
+to a client.
 
 ### Cloudflare R2 (persistent storage for uploaded logos)
 
@@ -147,7 +153,8 @@ that completes), the repo gets pushed to
 2. Before the first deploy, Render will prompt for the env vars marked
    `sync: false` in `render.yaml`. Fill in:
    - `DATABASE_URL` — the Neon connection string from step 1.
-   - `REDIS_URL` — the Upstash **TCP** (`rediss://`) string from step 1.
+   - `CRON_SECRET` — generate with `openssl rand -hex 32`. Without it no
+     background work runs at all (see "Background jobs" below).
    - `APP_URL` — leave a placeholder for now (e.g. `https://placeholder`);
      Render assigns the real URL (`https://bille-<hash>.onrender.com`) once
      the service exists. Come back and update this env var to the real URL
@@ -179,16 +186,41 @@ data.
 
 Be aware of these before relying on this deployment for real client data:
 
-- **The background worker isn't deployed yet** (see the commented-out
-  `bille-worker` service in `render.yaml`) — recurring invoices and payment
-  reminders will not fire until it exists and is enabled.
+- **Background jobs need a scheduler and a secret.** Recurring invoices,
+  payment reminders and email retries all run from `POST /api/cron`. Set
+  `CRON_SECRET` on the web service (`openssl rand -hex 32`) and point one
+  scheduler at the route hourly — either the `bille-cron` service in
+  `.github/workflows/cron.yml` (GitHub Actions — free) or a Render `cron`
+  service (**billed**: cron is not covered by the free plan, ~$1/month minimum,
+  billed per minute — see the commented-out block at the bottom of
+  `render.yaml`). Use one, not both. **Until you do, none of it runs.** Verify
+  after deploy by triggering a tick by hand:
+
+  ```
+  curl -i -X POST https://<your-domain>/api/cron -H "Authorization: Bearer $CRON_SECRET"
+  ```
+
+  A 200 with a JSON body means it works. A 404 means the secret is unset, under
+  16 characters, or does not match.
 - **No automated Postgres backups.** Neon's free tier has its own retention
   window (check their current docs) but that isn't a substitute for your own
   backup discipline once real data is in there.
 - **Render's free web service sleeps after ~15 minutes of no traffic** and
   takes a noticeable few seconds to wake on the next request — acceptable
   for getting started, worth knowing before a client clicks a payment link
-  during a quiet period and waits longer than expected.
+  during a quiet period and waits longer than expected. The hourly cron tick
+  also wakes it, which is a side benefit rather than the reason for it.
+
+- **PDF rendering is capped at 2 concurrent renders** (`MAX_CONCURRENT_PDFS` in
+  `src/lib/render/render.ts`) because the free plan gives 512 MB and a Chromium
+  tab laying out a document is not cheap. A third simultaneous download gets a
+  503 telling the user to retry. Raise the constant if you move to a plan with
+  real memory.
+
+- **Set `PUBLIC_LINK_SECRET` explicitly.** Left unset, the public-link signing
+  key is derived from `DATABASE_URL` + `REDIS_URL` — so rotating the database
+  password, or removing the now-unused `REDIS_URL`, silently invalidates every
+  `/pay/<token>` link already sent to a client.
 - SMTP, payment-provider, and Xero credentials are configured through the
   app's own Settings UI after deploy, not as Render env vars — don't go
   looking for them in `render.yaml`.

@@ -2,10 +2,10 @@ import "server-only";
 
 /**
  * The daily reminder evaluator (§5 — "automatic payment reminders, including
- * reminder timing and message content"). This is the function the BullMQ
- * repeatable job in `./queue.ts` calls once a day; it is also just a plain
- * async function, so the integration suite calls it directly without needing
- * a live queue.
+ * reminder timing and message content"). `evaluateAllReminders()` at the
+ * bottom is what `/api/cron` calls once a day; `evaluateReminders()` itself is
+ * a plain async function scoped to one business, so the integration suite
+ * calls it directly without needing any scheduling machinery.
  *
  * Per rule, per document, exactly once: `isRuleDue` below is the whole
  * decision, kept pure and exported so it has its own unit test independent of
@@ -14,11 +14,15 @@ import "server-only";
  * collaborators mocked in `evaluate.test.ts`.
  *
  * A rule fires on `diffDays >= rule.offsetDays`, not `===`. A daily job that
- * missed a day (the process was down, Redis was unreachable) still catches up
- * the next time it runs, because the dedup record — not the calendar date —
- * is what stops a rule firing twice. The trade-off: if the evaluator is down
- * for a week, every qualifying rule fires in the same run once it comes back,
- * rather than staying silent for the missed days.
+ * missed a day (the process was down, the cron tick did not land) still
+ * catches up the next time it runs, because the dedup record — not the
+ * calendar date — is what stops a rule firing twice. The trade-off: if the
+ * evaluator is down for a week, every qualifying rule fires in the same run
+ * once it comes back, rather than staying silent for the missed days.
+ *
+ * That catch-up property is load-bearing here, not incidental: this now runs
+ * from an external cron hit rather than a resident worker, so a tick that is
+ * late or missed entirely is an ordinary event rather than an incident.
  */
 
 import { readSettingsRow } from "@/lib/email/settings-read";
@@ -140,4 +144,42 @@ export async function evaluateReminders(
   }
 
   return { candidates: candidates.length, sent, alreadySent };
+}
+
+/** What one full sweep across every business did. */
+export interface ReminderSweepResult {
+  businesses: number;
+  candidates: number;
+  sent: number;
+  alreadySent: number;
+}
+
+/**
+ * Runs `evaluateReminders()` for every business. This is the whole of what
+ * `./queue.ts`'s BullMQ worker used to do around it, minus the queue —
+ * `/api/cron` calls this directly on its daily tick.
+ *
+ * One business failing does not stop the rest: a broken SMTP config or a
+ * malformed rule set belongs to one tenant, and the other tenants' reminders
+ * still need to go out.
+ */
+export async function evaluateAllReminders(): Promise<ReminderSweepResult> {
+  const { db } = await import("@/db/client");
+  const { businesses } = await import("@/db/schema");
+
+  const summary: ReminderSweepResult = { businesses: 0, candidates: 0, sent: 0, alreadySent: 0 };
+
+  for (const { id } of await db.select({ id: businesses.id }).from(businesses)) {
+    summary.businesses += 1;
+    try {
+      const result = await evaluateReminders(id);
+      summary.candidates += result.candidates;
+      summary.sent += result.sent;
+      summary.alreadySent += result.alreadySent;
+    } catch (error) {
+      console.error(`Reminder evaluation failed for business ${id}:`, error);
+    }
+  }
+
+  return summary;
 }

@@ -70,7 +70,7 @@ async function signInExistingOwner(
   name: string,
 ): Promise<AccountFormState> {
   const throttleKey = `${await requesterIp()}:${email}`;
-  const limit = consumeLoginAttempt(throttleKey);
+  const limit = await consumeLoginAttempt(throttleKey);
   if (!limit.allowed) {
     const minutes = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
     return {
@@ -95,7 +95,7 @@ async function signInExistingOwner(
     };
   }
 
-  clearLoginAttempts(throttleKey);
+  await clearLoginAttempts(throttleKey);
   await createSession(result.user.id);
   await recordLogin(result.user.id);
 
@@ -129,7 +129,7 @@ export async function createOwnerAction(
   // email on every attempt (the unique-index violation is the only thing
   // stopping it from succeeding), so keying on the submitted address would
   // let it rotate straight past the throttle.
-  const limit = consumeSignupAttempt(await requesterIp());
+  const limit = await consumeSignupAttempt(await requesterIp());
   if (!limit.allowed) {
     const minutes = Math.max(1, Math.ceil(limit.retryAfterSeconds / 60));
     return {

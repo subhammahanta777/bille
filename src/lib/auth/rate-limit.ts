@@ -5,20 +5,36 @@ import { headers } from "next/headers";
 import { env } from "@/env";
 
 /**
- * A small fixed-window throttle, shared by every unauthenticated
- * account-lifecycle endpoint that a script could otherwise hammer: login,
- * and self-serve owner signup (`createOwnerAction` in
- * `@/lib/accounts/setup-actions`).
+ * Fixed-window throttles for the unauthenticated endpoints a script could
+ * otherwise hammer.
  *
- * In-process and in-memory on purpose. Finvoyce is a self-hosted single-node
- * application (one Next.js server, one Postgres, one Redis); a shared Redis
- * counter would buy nothing here except another failure mode, and the state it
- * protects — "how many times has this been attempted in the last N minutes" —
- * is worthless to persist across a restart.
+ * **Two storage backends, on purpose.**
  *
- * Cached on `globalThis` so a dev hot-reload does not silently reset the
- * counters mid-test. Keyed by `${bucket}:${key}` so unrelated buckets (login
- * vs. signup) never share or collide on the same counter.
+ * `consumeLoginAttempt` / `consumeSignupAttempt` persist their counters in
+ * Postgres (`rate_limit_windows`). These are the credential-guessing and
+ * spam-account buckets, where losing the count is a *security* failure. They
+ * used to be in-memory on the stated assumption of "a self-hosted single-node
+ * application" — an assumption that does not survive this app's actual
+ * deployment: Render's free plan stops the container after ~15 minutes without
+ * traffic, taking every counter with it, so an attacker only had to outlast
+ * the idle timer (or trigger a redeploy) to get a fresh budget. A row in
+ * Postgres survives the sleep, and survives a second instance appearing.
+ *
+ * `consumeAttempt` / `clearAttempts` — the generic pair — stay **in-memory**,
+ * and every remaining caller of them is deliberate: the landing preview
+ * (600/min, fired on a keystroke debounce), the Google OAuth callback, and the
+ * landing claim. These are abuse dampers, not credential guards; a reset on
+ * restart is an inconvenience rather than a hole. Putting them in Postgres
+ * would mean a row write per keystroke, which is the same per-command metering
+ * problem that made this codebase abandon Redis in the first place — just
+ * moved to a different bill.
+ *
+ * If you add a bucket: does losing the count let someone in? Postgres. Does it
+ * just let someone be briefly annoying? Memory.
+ *
+ * The in-memory map is cached on `globalThis` so a dev hot-reload does not
+ * silently reset the counters mid-test. Both backends key by
+ * `${bucket}:${key}` so unrelated buckets never collide.
  */
 
 interface Window {
@@ -86,19 +102,120 @@ export function clearAttempts(bucket: string, key: string): void {
   attempts.delete(`${bucket}:${key}`);
 }
 
-/** Records a login attempt against `key` and reports whether it may proceed. */
-export function consumeLoginAttempt(key: string): RateLimitResult {
-  return consumeAttempt("login", key, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
+/* -------------------------------------------------------------------------- */
+/* Durable buckets — Postgres-backed, for the counters that must survive      */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The whole durable throttle, in one statement.
+ *
+ * `insert … on conflict do update` makes claim-and-increment atomic, so two
+ * concurrent login attempts can never both read `count = 7` and both decide
+ * they are allowed. The `case` in the update is what implements the fixed
+ * window without a separate read: a row whose `reset_at` has already passed is
+ * overwritten as if it were absent (count back to 1, new window), and a row
+ * still inside its window is incremented.
+ *
+ * Returns the post-increment state, which is all the caller needs.
+ *
+ * Never throws outward: if the database is unreachable the request is
+ * **allowed** rather than blocked. That is the deliberate direction to fail —
+ * a Postgres outage must not lock every user out of signing in, and an
+ * attacker who can take Postgres down has a bigger lever than the login form
+ * already. The event is logged so it is not silent.
+ */
+async function consumeDurable(
+  bucket: string,
+  key: string,
+  maxAttempts: number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  const mapKey = `${bucket}:${key}`;
+
+  try {
+    const { pgClient } = await import("@/db/client");
+    const windowSeconds = Math.ceil(windowMs / 1000);
+
+    // `retry_after_seconds` is computed in SQL rather than from a returned
+    // timestamp on purpose: it keeps the arithmetic on the one clock that
+    // matters (Postgres's `now()`, which is also what the `case` branches
+    // compare against) and avoids depending on how the driver maps
+    // `timestamptz` into JS. An earlier version did `row.reset_at.getTime()`
+    // and threw `getTime is not a function` — which the catch below then
+    // swallowed into "allow the request", silently disabling the throttle.
+    // Integers cross the boundary unambiguously; dates do not.
+    const [row] = await pgClient<{ count: number; retry_after_seconds: number }[]>`
+      insert into rate_limit_windows (key, count, reset_at)
+      values (${mapKey}, 1, now() + make_interval(secs => ${windowSeconds}))
+      on conflict (key) do update set
+        count = case
+          when rate_limit_windows.reset_at <= now() then 1
+          else rate_limit_windows.count + 1
+        end,
+        reset_at = case
+          when rate_limit_windows.reset_at <= now()
+            then now() + make_interval(secs => ${windowSeconds})
+          else rate_limit_windows.reset_at
+        end
+      returning
+        count,
+        greatest(1, ceil(extract(epoch from (reset_at - now()))))::int as retry_after_seconds
+    `;
+
+    if (!row) throw new Error("rate_limit_windows upsert returned no row");
+
+    const allowed = row.count <= maxAttempts;
+    return {
+      allowed,
+      remaining: Math.max(0, maxAttempts - row.count),
+      retryAfterSeconds: allowed ? 0 : row.retry_after_seconds,
+    };
+  } catch (error) {
+    console.error(
+      `Durable rate limit unavailable for "${mapKey}" — allowing the request. ` +
+        "Throttling is degraded until the database recovers.",
+      error,
+    );
+    return { allowed: true, remaining: maxAttempts, retryAfterSeconds: 0 };
+  }
 }
 
-/** Clears the login counter after a successful sign-in. */
-export function clearLoginAttempts(key: string): void {
-  clearAttempts("login", key);
+/**
+ * Drops expired rows. Called opportunistically from `clearLoginAttempts` (i.e.
+ * on successful sign-in) rather than on a timer — there is no resident process
+ * to hold a timer any more, and a successful login is a natural, low-frequency
+ * moment to tidy up. Best-effort: a failure here is not the caller's problem.
+ */
+async function sweepDurable(): Promise<void> {
+  try {
+    const { pgClient } = await import("@/db/client");
+    await pgClient`delete from rate_limit_windows where reset_at <= now() - interval '1 hour'`;
+  } catch {
+    // Housekeeping only. The `case` in `consumeDurable` already treats an
+    // expired row as absent, so a table that never gets swept is correct,
+    // merely larger than it needs to be.
+  }
+}
+
+/** Records a login attempt against `key` and reports whether it may proceed. */
+export async function consumeLoginAttempt(key: string): Promise<RateLimitResult> {
+  return consumeDurable("login", key, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_MS);
+}
+
+/** Clears the login counter after a successful sign-in, and tidies expired rows. */
+export async function clearLoginAttempts(key: string): Promise<void> {
+  try {
+    const { pgClient } = await import("@/db/client");
+    await pgClient`delete from rate_limit_windows where key = ${`login:${key}`}`;
+  } catch (error) {
+    console.error(`Could not clear the login throttle for "${key}".`, error);
+  }
+  await sweepDurable();
 }
 
 /** Records a signup attempt against `key` (the requester's IP) and reports whether it may proceed. */
-export function consumeSignupAttempt(key: string): RateLimitResult {
-  return consumeAttempt("signup", key, SIGNUP_MAX_ATTEMPTS, SIGNUP_WINDOW_MS);
+export async function consumeSignupAttempt(key: string): Promise<RateLimitResult> {
+  return consumeDurable("signup", key, SIGNUP_MAX_ATTEMPTS, SIGNUP_WINDOW_MS);
 }
 
 /**

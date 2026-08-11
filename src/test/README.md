@@ -141,13 +141,14 @@ Override the name (e.g. to run two checkouts side by side) with
 
 ## A note on Redis
 
-`REDIS_URL` is required (see `support/env.ts`) and `global-setup.ts` PINGs it
-with a raw `node:net` socket — deliberately not a client library. `bullmq` is
-an installed dependency, but its own `ioredis` dependency is not resolvable
-in this project's `node_modules` (`node -e "require.resolve('ioredis')"`
-fails, including via `require('bullmq')` itself), and this task cannot run
-`pnpm add` to fix that. The recurring-invoice scheduler that would actually
-use Redis is therefore not exercised here; the PING at least fails the whole
-run loudly, before any test starts, if Redis is not reachable — consistent
-with the "real Postgres and Redis" premise for everything this suite does
-cover.
+There isn't one any more. `REDIS_URL` is not required and `global-setup.ts`
+no longer PINGs anything — the app dropped BullMQ/Redis entirely and drives
+background work from `POST /api/cron` against Postgres (see
+`src/app/api/cron/route.ts` and `src/lib/email/queue.ts`).
+
+What that means for this suite: the recurring-invoice tick and the reminder
+sweep are now plain async functions, so they are exercised *directly* by
+`integration/recurring-generation.spec.ts` and `integration/reminders.spec.ts`
+with no queue to stand up. The durable login/signup throttle, which did move
+*into* Postgres, has its own coverage in
+`integration/durable-rate-limit.spec.ts`.

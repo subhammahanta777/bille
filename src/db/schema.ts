@@ -1159,6 +1159,70 @@ export const auditLog = pgTable(
 );
 
 /* -------------------------------------------------------------------------- */
+/* Infrastructure tables — no business owns these                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Durable retry for outbound mail.
+ *
+ * `queueEmail()` sends inline and only writes a row here when that send
+ * *fails*, so the happy path costs nothing extra. The cron endpoint
+ * (`/api/cron`) drains the table on each run, which is what keeps the promise
+ * this system has always made: **a transient SMTP outage must not lose an
+ * invoice.**
+ *
+ * This replaces a BullMQ queue backed by Redis. The queue was correct for a
+ * self-hosted node with its own Redis, but this app deploys to Render's free
+ * plan against Upstash, where every command is metered and BullMQ's idle
+ * polling alone consumed the entire monthly allowance. Postgres is already
+ * here, already durable, and is not billed per command.
+ *
+ * Deliberately not scoped by `businessId`: platform mail (verification,
+ * password reset) has no business, and the payload already carries whatever
+ * scoping `sendEmail()` needs.
+ */
+export const emailOutbox = pgTable(
+  "email_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** An `EmailTemplateName`. Text, not an enum: templates are a code concern and must not need a migration to add. */
+    template: text("template").notNull(),
+    /** `{ to, data, options }` — exactly what `sendEmail()` takes, already validated by `queueEmail()`. */
+    payload: jsonb("payload").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    /** When the drain may next try this row. Set by exponential backoff on each failure. */
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("email_outbox_next_attempt_at_idx").on(t.nextAttemptAt)],
+);
+
+/**
+ * Fixed-window throttle counters for the two buckets where losing the count
+ * is a security problem rather than an inconvenience: login and self-serve
+ * signup.
+ *
+ * These lived in an in-process `Map`, on the stated assumption of "a
+ * self-hosted single-node app". That assumption does not survive Render's
+ * free plan, which sleeps the container after ~15 minutes of no traffic and
+ * takes every counter with it — so credential-guessing only had to outlast
+ * the idle timer to get a fresh budget. Postgres survives the sleep.
+ *
+ * High-volume, non-credential buckets (the landing preview, the API-token
+ * quota) deliberately stay in memory — see `@/lib/auth/rate-limit`. A row
+ * write per keystroke-debounced preview would recreate the metering problem
+ * this whole change exists to remove.
+ */
+export const rateLimitWindows = pgTable("rate_limit_windows", {
+  /** `${bucket}:${key}` — e.g. `login:user@example.com`, `signup:203.0.113.4`. */
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  /** When this window ends. A row whose `resetAt` has passed is treated as absent and overwritten. */
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
+/* -------------------------------------------------------------------------- */
 /* Inferred row types                                                         */
 /* -------------------------------------------------------------------------- */
 
@@ -1196,6 +1260,9 @@ export type NumberingSequence = typeof numberingSequences.$inferSelect;
 export type NewNumberingSequence = typeof numberingSequences.$inferInsert;
 export type AuditLogEntry = typeof auditLog.$inferSelect;
 export type NewAuditLogEntry = typeof auditLog.$inferInsert;
+export type EmailOutboxRow = typeof emailOutbox.$inferSelect;
+export type NewEmailOutboxRow = typeof emailOutbox.$inferInsert;
+export type RateLimitWindow = typeof rateLimitWindows.$inferSelect;
 
 export type UserRole = (typeof userRoleEnum.enumValues)[number];
 export type DocumentType = (typeof documentTypeEnum.enumValues)[number];

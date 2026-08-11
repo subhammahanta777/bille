@@ -37,7 +37,7 @@ function run(command: string, args: string[], extraEnv: Record<string, string>):
 }
 
 async function main(): Promise<void> {
-  const { integrationDatabaseUrl, redisUrl } = await import("../support/env");
+  const { integrationDatabaseUrl } = await import("../support/env");
   const { default: setupServices } = await import("../support/global-setup");
 
   // ponytail: drops+recreates the E2E database on every run instead of
@@ -51,7 +51,10 @@ async function main(): Promise<void> {
   const port = process.env.PORT ?? "3100";
   const child = spawn(BIN("next"), ["dev", "-p", port], {
     stdio: "inherit",
-    env: { ...process.env, DATABASE_URL: integrationDatabaseUrl, REDIS_URL: redisUrl },
+    // No REDIS_URL: nothing connects to Redis any more. CRON_SECRET is left
+    // unset too, so /api/cron 404s under E2E — background jobs are exercised
+    // directly in the integration suite, not through the scheduler.
+    env: { ...process.env, DATABASE_URL: integrationDatabaseUrl },
   });
   child.on("exit", (code) => process.exit(code ?? 0));
 }

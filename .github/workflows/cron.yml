@@ -1,0 +1,81 @@
+# Background jobs for the deployed app.
+#
+# One scheduled POST to /api/cron, which runs recurring invoice generation,
+# the payment-reminder sweep, and the email-outbox drain. See
+# src/app/api/cron/route.ts.
+#
+# This is the ZERO-COST alternative to the `bille-cron` service in
+# render.yaml. Use ONE of the two, not both — running both just doubles the
+# ticks (harmless, since every job is idempotent and lock-guarded, but
+# pointless). GitHub Actions is free for public repos and included in the
+# monthly minutes for private ones; a run here is a few seconds of a runner.
+#
+# Setup: Settings → Secrets and variables → Actions
+#   - secret  CRON_SECRET  — must match the deployed app's CRON_SECRET exactly
+#   - variable APP_URL     — e.g. https://bille-xxxx.onrender.com (no trailing slash)
+#
+# Heads-up on GitHub's scheduler: `schedule` is best-effort and is often
+# delayed at the top of the hour when the queue is busy, and GitHub disables
+# scheduled workflows in repos with no activity for 60 days. Neither is a
+# problem here — every job catches up on the next tick by design (a reminder
+# fires on `diffDays >= offsetDays`, not `==`) — but it does mean this is not
+# the right driver if you ever need a job to run at a precise time.
+
+name: Scheduled jobs
+
+on:
+  schedule:
+    # Hourly. Recurring generation wants roughly its old poll interval; the
+    # other two jobs are cheap no-ops when nothing is due.
+    - cron: "0 * * * *"
+  # So you can trigger a tick by hand from the Actions tab to test it.
+  workflow_dispatch:
+
+# If a tick somehow runs long, don't pile the next one on top of it.
+concurrency:
+  group: scheduled-jobs
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: POST /api/cron
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${APP_URL}" ] || [ -z "${CRON_SECRET}" ]; then
+            echo "APP_URL variable or CRON_SECRET secret is not set — see the comment at the top of this file."
+            exit 1
+          fi
+
+          # --max-time 300 matches the route's own maxDuration: a tick that
+          # renders and emails a batch of invoices is legitimately slow, and
+          # the free web service may also need a few seconds to wake up first.
+          #
+          # The body is printed but never the secret. `-w` appends the status
+          # code on its own line so the check below reads it without needing
+          # --fail, which would hide the body that says what actually broke.
+          status=$(curl --silent --show-error --max-time 300 \
+            -o /tmp/cron-body.txt -w '%{http_code}' \
+            -X POST "${APP_URL%/}/api/cron" \
+            -H "Authorization: Bearer ${CRON_SECRET}")
+
+          echo "HTTP ${status}"
+          cat /tmp/cron-body.txt
+
+          if [ "${status}" != "200" ]; then
+            echo "::error::/api/cron returned ${status} (404 usually means CRON_SECRET does not match the deployed value)"
+            exit 1
+          fi
+
+          # The route answers 200 even when an individual job failed, so a
+          # scheduler retry loop cannot turn one broken tenant into an outage.
+          # Surface that as a warning rather than failing the run.
+          if grep -q '"ok": false' /tmp/cron-body.txt; then
+            echo "::warning::At least one job reported a failure — see the body above and the app logs."
+          fi
