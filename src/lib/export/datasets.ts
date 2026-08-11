@@ -87,11 +87,13 @@ export interface ExportDataset {
   label: string;
   description: string;
   /**
-   * `financial` datasets carry money or the records money is derived from.
-   * The permission check does not branch on this — `export_data` gates the lot —
-   * but the screen says which is which so nobody is surprised.
+   * `financial` datasets carry money or the records money is derived from;
+   * `branding` is the look of a document rather than its contents. The
+   * permission check does not branch on this — `export_data` gates the lot —
+   * but the screen says which is which so nobody is surprised, and groups the
+   * list by it so a dozen datasets read as three short tables.
    */
-  sensitivity: "records" | "financial";
+  sensitivity: "records" | "financial" | "branding";
   /** Offered as its own download on `/exports`. Everything is in the backup. */
   downloadable: boolean;
   columns: readonly ExportColumn[];
@@ -645,7 +647,7 @@ export const brandAssetsDataset: ExportDataset = {
   label: "Brand assets",
   description:
     "Logo metadata. The image files themselves are in assets/brand/ inside the backup archive, named by storage_path.",
-  sensitivity: "records",
+  sensitivity: "branding",
   downloadable: true,
   columns: [
     { name: "id", type: "uuid", description: "Brand asset identifier." },
@@ -710,7 +712,7 @@ export const themesDataset: ExportDataset = {
   label: "Themes",
   description:
     "Named document styling. The palette, typography and field-visibility flags travel as one JSON column so a future field is never silently dropped.",
-  sensitivity: "records",
+  sensitivity: "branding",
   downloadable: true,
   columns: [
     { name: "id", type: "uuid", description: "Theme identifier." },
