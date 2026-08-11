@@ -1,9 +1,17 @@
+import type { Metadata } from "next";
+
 import { Card, PageHeader, TextLink } from "@/components/ui";
 import { can, requireUser } from "@/lib/auth";
 import { IMPORT_FIELDS } from "@/lib/clients/csv";
 
 import { ImportWizard } from "./import-wizard";
 import { NotAllowed } from "../not-allowed";
+
+export const metadata: Metadata = {
+  title: "Import clients",
+  description: "Bring clients in from a CSV.",
+};
+
 
 /**
  * Bulk client import (§4.6, and §8 — the existing directory has to be brought

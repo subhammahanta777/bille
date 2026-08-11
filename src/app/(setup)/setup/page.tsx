@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { Card, TextLink } from "@/components/ui";
+import { buttonClasses } from "@/components/ui/button-classes";
+import { GoogleIcon } from "@/components/google-icon";
+import { googleSsoConfigured } from "@/env";
 import { getCurrentUser } from "@/lib/auth/session";
 import { resolveSetupGate } from "@/lib/accounts/setup";
 
@@ -39,6 +42,30 @@ export default async function SetupPage() {
       <Header />
       <Card padding="lg">
         <h2 className="mb-md font-display text-body-strong text-ink">Create your account</h2>
+
+        {googleSsoConfigured() ? (
+          <>
+            {/*
+              The same plain anchor the sign-in page uses, for the same reason:
+              `next/link` prefetches, and prefetching `/api/auth/google/start`
+              would begin an OAuth handshake merely because a pointer crossed
+              the button.
+
+              It belongs here because offering "Continue with Google" to sign
+              in and withholding it from sign-up promises an account someone
+              cannot actually create that way.
+            */}
+            <a
+              href="/api/auth/google/start?next=%2Fsetup%2Fbusiness"
+              className={buttonClasses({ variant: "secondary", fullWidth: true })}
+            >
+              <GoogleIcon />
+              Continue with Google
+            </a>
+            <p className="my-sm text-center text-caption text-ink-muted-48">or</p>
+          </>
+        ) : null}
+
         <OwnerForm />
       </Card>
 
@@ -50,10 +77,11 @@ export default async function SetupPage() {
 }
 
 function Header() {
+  // No wordmark here — the layout owns it, and rendering a second one meant
+  // two brand headings on the page, the lower of which still said "Finvoyce".
   return (
     <div className="mb-xl text-center">
-      <h1 className="font-display text-display-md text-ink">Welcome to Finvoyce</h1>
-      <p className="mt-xxs text-body text-ink-muted-80">Let&apos;s get your business set up.</p>
+      <p className="text-body text-ink-muted-80">Let&apos;s get your business set up.</p>
     </div>
   );
 }

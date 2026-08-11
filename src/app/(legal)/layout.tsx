@@ -38,7 +38,7 @@ export default function LegalLayout({ children }: LayoutProps<"/">) {
       </main>
 
       <footer className="bg-canvas-parchment px-lg py-lg text-center text-fine-print text-ink-muted-48">
-        {LEGAL.productName} — self-hosted invoicing and business management.
+        {LEGAL.productName} — invoicing and business management.
       </footer>
     </div>
   );

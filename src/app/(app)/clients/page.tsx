@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+
 import { Suspense } from "react";
 import Link from "next/link";
 
@@ -7,6 +9,12 @@ import { countClientsByState, parseClientFilter, type ClientFilter } from "@/lib
 
 import { ClientSearch } from "./client-search";
 import { ClientsTable, ClientsTableSkeleton, clientsHref } from "./clients-table";
+
+export const metadata: Metadata = {
+  title: "Clients",
+  description: "Everyone you invoice.",
+};
+
 
 /**
  * The client directory (§4.6).

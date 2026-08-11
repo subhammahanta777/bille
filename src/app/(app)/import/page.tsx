@@ -1,9 +1,17 @@
+import type { Metadata } from "next";
+
 import { PageHeader } from "@/components/ui";
 import { hasRole, requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/settings/queries";
 
 import { ImportWizard } from "./import-wizard";
 import { NotAllowed } from "./not-allowed";
+
+export const metadata: Metadata = {
+  title: "Import data",
+  description: "Bring records in from a CSV.",
+};
+
 
 /**
  * The migration importer (§8 — "the business should export all current

@@ -1,9 +1,17 @@
+import type { Metadata } from "next";
+
 import { PageHeader, TextLink } from "@/components/ui";
 import { can, requireUser } from "@/lib/auth";
 import { createClientAction } from "@/lib/clients/actions";
 
 import { ClientForm } from "../client-form";
 import { NotAllowed } from "../not-allowed";
+
+export const metadata: Metadata = {
+  title: "New client",
+  description: "Add a client to invoice.",
+};
+
 
 /**
  * Create a client (§4.6 — "The application should allow creating clients
