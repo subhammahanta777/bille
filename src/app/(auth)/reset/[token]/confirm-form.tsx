@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 
-import { Button, ButtonLink, Input } from "@/components/ui";
+import { Button, ButtonLink, PasswordInput } from "@/components/ui";
 import { confirmPasswordResetAction } from "@/lib/accounts/password";
 import { emptyAccountFormState, type AccountFormState } from "@/lib/accounts/schema";
 
@@ -39,9 +39,8 @@ export function ConfirmResetForm({ token }: { token: string }) {
 
       <input type="hidden" name="token" value={token} />
 
-      <Input
+      <PasswordInput
         name="password"
-        type="password"
         label="New password"
         autoComplete="new-password"
         hint="At least 12 characters."
@@ -49,9 +48,8 @@ export function ConfirmResetForm({ token }: { token: string }) {
         autoFocus
         error={state.fieldErrors?.password}
       />
-      <Input
+      <PasswordInput
         name="confirmPassword"
-        type="password"
         label="Confirm new password"
         autoComplete="new-password"
         required

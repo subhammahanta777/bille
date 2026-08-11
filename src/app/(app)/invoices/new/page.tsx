@@ -30,6 +30,23 @@ export const dynamic = "force-dynamic";
  * button works; §4.4 asks for one line-item model shared across every type, and
  * this is that model with one editor on top of it.
  */
+/**
+ * One line per document type.
+ *
+ * This route serves every type, and the single shared subtitle was written for
+ * invoices — an estimate is not "issued", it is sent for a decision, and a
+ * delivery note has nothing to issue at all. Generic reuse made the estimate
+ * editor read like the invoice editor with the wrong heading.
+ */
+const NEW_DOCUMENT_SUBTITLES: Record<DocumentType, string> = {
+  invoice: "Pick a client, add the lines, and save it as a draft or issue it straight away.",
+  estimate: "Prepare a quote, save it as a draft, or send it to the client for a decision.",
+  pro_forma: "Set out what you propose to charge, before there is an invoice to pay.",
+  credit_note: "Record what is being credited back, and against which client.",
+  purchase_order: "Record what you are ordering, from whom, and at what price.",
+  delivery_note: "List what is being delivered. No prices, no payment.",
+};
+
 export default async function NewDocumentPage({ searchParams }: PageProps<"/invoices/new">) {
   const user = await requireUser();
 
@@ -128,7 +145,7 @@ export default async function NewDocumentPage({ searchParams }: PageProps<"/invo
           </TextLink>
         }
         title={`New ${DOCUMENT_TYPE_META[documentType].label.toLowerCase()}`}
-        subtitle="Pick a client, add the lines, and save it as a draft or issue it straight away."
+        subtitle={NEW_DOCUMENT_SUBTITLES[documentType]}
       />
 
       <DocumentEditor

@@ -69,6 +69,17 @@ export default async function SetupPage() {
         <OwnerForm />
       </Card>
 
+      {/*
+        Next to the control that does it, not buried in a footer. Someone
+        creating an account is agreeing to something, and the page did not say
+        what or link to it.
+      */}
+      <p className="mt-md text-center text-caption text-ink-muted-48">
+        By creating an account you agree to the{" "}
+        <TextLink href="/terms">Terms of Service</TextLink> and acknowledge the{" "}
+        <TextLink href="/privacy">Privacy Policy</TextLink>.
+      </p>
+
       <p className="mt-lg text-center text-caption text-ink-muted-48">
         Already have an account? <TextLink href="/login">Sign in</TextLink>.
       </p>

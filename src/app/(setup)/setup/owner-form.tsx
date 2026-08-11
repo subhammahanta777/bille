@@ -1,6 +1,6 @@
 "use client";
 
-import { Input } from "@/components/ui";
+import { Input, PasswordInput } from "@/components/ui";
 import { createOwnerAction } from "@/lib/accounts/setup-actions";
 import { emptyAccountFormState } from "@/lib/accounts/schema";
 
@@ -35,18 +35,16 @@ export function OwnerForm() {
             error={state.fieldErrors?.email}
             defaultValue={state.values?.email ?? ""}
           />
-          <Input
+          <PasswordInput
             name="password"
-            type="password"
             label="Password"
             autoComplete="new-password"
             hint="At least 12 characters."
             required
             error={state.fieldErrors?.password}
           />
-          <Input
+          <PasswordInput
             name="confirmPassword"
-            type="password"
             label="Confirm password"
             autoComplete="new-password"
             required
