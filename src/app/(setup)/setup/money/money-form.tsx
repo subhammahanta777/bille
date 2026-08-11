@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Input, Select } from "@/components/ui";
 import { saveDocumentDefaultsAction } from "@/lib/settings/actions";
 import { emptySettingsState } from "@/lib/settings/schema";
+import { detectTimezone } from "@/lib/settings/timezone";
 
 import { StepForm } from "../step-form";
 
@@ -14,9 +15,10 @@ export function MoneyForm() {
   // Detected once on mount; the visitor's own browser is the best guess for
   // "what timezone is this business in" that a first-run wizard can make
   // without asking.
-  const [timezone] = useState(
-    () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Etc/UTC",
-  );
+  // `detectTimezone` rather than reading Intl directly: many machines report a
+  // deprecated identifier ("Asia/Calcutta"), and this is where it would be
+  // stored on the business record and shown back to the user.
+  const [timezone] = useState(detectTimezone);
 
   return (
     <StepForm
