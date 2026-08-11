@@ -4,7 +4,7 @@ import * as React from "react";
 
 import styles from "./landing-options.module.css";
 
-/** The reference's GPU fluid, recoloured with Finvoyce's Action Blue palette. */
+/** The reference's GPU fluid, recoloured with finvoyce's Action Blue palette. */
 export function FluidWind() {
   const containerRef = React.useRef<HTMLDivElement>(null);
 

@@ -11,7 +11,7 @@ import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to Finvoyce.",
+  description: "Sign in to finvoyce.",
 };
 
 /**
@@ -45,13 +45,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
 
   return (
     <>
-      <div className="mb-xl text-center">
-        <h1 className="font-display text-display-md text-ink">Finvoyce</h1>
-        <p className="mt-xxs text-body text-ink-muted-80">
-          Invoicing and business management.
-        </p>
-      </div>
-
       <Card padding="lg">
         <h2 className="mb-md font-display text-body-strong text-ink">Sign in</h2>
 

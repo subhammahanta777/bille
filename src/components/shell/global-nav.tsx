@@ -5,16 +5,17 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 
 import { AccountMenu } from "./account-menu";
-import { GLOBAL_NAV } from "./nav-routes";
 
 /**
  * {component.global-nav}
  *
  * Slim account-level strip: {colors.surface-black}, 44px tall,
  * {typography.nav-link} (12px) in {colors.on-dark}. This is the only place pure
- * black appears in the product. Per the responsive spec the utility links
- * collapse at 833px and below, where the sub-nav's tray takes over — so nothing
- * is lost, and the strip keeps its height at every breakpoint.
+ * black appears in the product. It carries the home mark and who is signed in,
+ * and nothing else: the utility links it used to hold ("All documents",
+ * "Reports", "Settings") are all in `PRIMARY_NAV` below it and again in
+ * `FOOTER_COLUMNS`, so repeating them here rendered the same destination three
+ * times on one page.
  */
 export async function GlobalNav() {
   // The strip is the account-level chrome, so it is the place that says who is
@@ -43,25 +44,10 @@ export async function GlobalNav() {
               className="size-full object-contain"
             />
           </span>
-          <span className="sr-only">Finvoyce home</span>
+          <span className="sr-only">finvoyce home</span>
         </Link>
 
-        <div className="flex items-center gap-lg">
-          <ul className="hidden items-center gap-lg lg:flex">
-            {GLOBAL_NAV.map((route) => (
-              <li key={route.href}>
-                <Link
-                  href={route.href}
-                  className="text-nav-link text-on-dark transition-opacity active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-focus"
-                >
-                  {route.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-
-          {user ? <AccountMenu name={user.name} role={ROLE_LABELS[user.role]} /> : null}
-        </div>
+        {user ? <AccountMenu name={user.name} role={ROLE_LABELS[user.role]} /> : null}
       </nav>
     </div>
   );

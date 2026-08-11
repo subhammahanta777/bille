@@ -13,10 +13,6 @@ export const metadata: Metadata = {
 export default function RequestResetPage() {
   return (
     <>
-      <div className="mb-xl text-center">
-        <h1 className="font-display text-display-md text-ink">Finvoyce</h1>
-      </div>
-
       <Card padding="lg">
         <h2 className="mb-xxs font-display text-body-strong text-ink">Reset your password</h2>
         <p className="mb-md text-body text-ink-muted-80">

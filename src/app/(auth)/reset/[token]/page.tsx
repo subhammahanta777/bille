@@ -23,10 +23,6 @@ export default async function ConfirmResetPage({ params }: PageProps<"/reset/[to
 
   return (
     <>
-      <div className="mb-xl text-center">
-        <h1 className="font-display text-display-md text-ink">Finvoyce</h1>
-      </div>
-
       <Card padding="lg">
         <h2 className="mb-md font-display text-body-strong text-ink">Choose a new password</h2>
         <ConfirmResetForm token={token} />

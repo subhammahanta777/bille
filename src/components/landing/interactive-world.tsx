@@ -130,7 +130,7 @@ export function InteractiveWorld({ variant }: { variant: WorldVariant }) {
 
   return (
     <figure className={`${styles.world} ${styles[`world-${variant}`]}`}>
-      <figcaption><span>LIVE RECEIVABLES</span><strong>{data.total}</strong><small>{data.label}</small></figcaption>
+      <figcaption><span>Open receivables</span><strong>{data.total}</strong><small>{data.label}</small></figcaption>
       <div className={styles.worldBody}>
         <div ref={frameRef} className={styles.globeFrame}>
           <canvas

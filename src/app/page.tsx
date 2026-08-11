@@ -7,9 +7,9 @@ import { getSession } from "@/lib/auth";
 import { todayIso } from "@/lib/documents/types";
 
 export const metadata: Metadata = {
-  title: "Finvoyce — Create invoices, track payments, own your data",
+  title: "finvoyce — send invoices, see what is paid",
   description:
-    "Create and download a professional invoice for free. Track paid, unpaid and overdue balances, automate recurring billing, and keep your business data yours.",
+    "Make an invoice in your browser and download the PDF. Track what is paid, unpaid and overdue, and keep your data yours.",
 };
 
 /**

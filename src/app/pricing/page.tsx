@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 
 import { PricingTiers } from "@/components/billing/pricing-tiers";
+import { ProductionFooter, ProductionNav } from "@/components/landing/landing-options";
 import { billingEnabled } from "@/env";
 import { getCurrentUser } from "@/lib/auth";
 import { planOf } from "@/lib/billing/plan";
@@ -21,6 +21,13 @@ export const dynamic = "force-dynamic";
  * proxy's self-gated paths, so neither direction is redirected). The tier a
  * visitor is offered depends on who they are: a stranger gets "Get started", a
  * free account gets the upgrade, a paid account sees which plan it is on.
+ *
+ * The header and footer are the landing page's own components, not private
+ * copies: this page used to carry a 45px centred Tailwind header of its own
+ * against the landing's 72px full-bleed one, and two implementations of the
+ * same bar will always drift. The consequence is that `/pricing` inherits the
+ * landing's typeface and palette, which is a seam worth accepting to keep the
+ * two in lockstep.
  */
 export default async function PricingPage() {
   const user = await getCurrentUser();
@@ -37,20 +44,7 @@ export default async function PricingPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas">
-      <header className="mx-auto flex w-full max-w-[840px] items-center justify-between px-lg pt-lg">
-        <Link href="/" className="font-display text-body-strong text-ink">
-          Finvoyce
-        </Link>
-        {user ? (
-          <Link href="/dashboard" className="text-caption text-action">
-            Dashboard
-          </Link>
-        ) : (
-          <Link href="/login" className="text-caption text-action">
-            Sign in
-          </Link>
-        )}
-      </header>
+      <ProductionNav />
 
       <main className="mx-auto w-full max-w-[840px] flex-1 px-lg py-xxl">
         <div className="text-center">
@@ -72,6 +66,8 @@ export default async function PricingPage() {
           Prices in the currency shown. Cancel anytime — your data stays yours.
         </p>
       </main>
+
+      <ProductionFooter />
     </div>
   );
 }

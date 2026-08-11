@@ -27,13 +27,6 @@ export const PRIMARY_NAV: readonly NavRoute[] = [
   { href: "/settings", label: "Settings", description: "Account, branding, team" },
 ];
 
-/** Account-level chrome in the slim {component.global-nav}. */
-export const GLOBAL_NAV: readonly NavRoute[] = [
-  { href: "/documents", label: "All documents" },
-  { href: "/reports", label: "Reports" },
-  { href: "/settings", label: "Settings" },
-];
-
 /** The persistent primary call to action pinned to the right of the sub-nav. */
 export const PRIMARY_CTA: NavRoute = { href: "/invoices/new", label: "New invoice" };
 
