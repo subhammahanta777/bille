@@ -35,9 +35,10 @@ const BUSY_RETRY_MS = 4000;
 export interface GuestPreviewProps {
   draft: GuestDraft;
   title: string;
+  compact?: boolean;
 }
 
-export function GuestPreview({ draft, title }: GuestPreviewProps) {
+export function GuestPreview({ draft, title, compact = false }: GuestPreviewProps) {
   /*
    * The rendered sheet is stored *with the input it came from*, so "is this out
    * of date?" is a comparison rather than a second piece of state that has to
@@ -140,7 +141,7 @@ export function GuestPreview({ draft, title }: GuestPreviewProps) {
         </div>
       </div>
 
-      <Sheet html={html} title={title} />
+      <Sheet html={html} title={title} compact={compact} />
     </div>
   );
 }
@@ -202,7 +203,7 @@ function ExpandButton({ html, title }: { html: string; title: string }) {
  * stylesheet's own small-screen rules and show the *mobile* rendering of the
  * document, which is not what the client is going to be sent.
  */
-function Sheet({ html, title }: { html: string | null; title: string }) {
+function Sheet({ html, title, compact = false }: { html: string | null; title: string; compact?: boolean }) {
   const frameRef = React.useRef<HTMLDivElement>(null);
   const [scale, setScale] = React.useState(1);
 
@@ -244,7 +245,10 @@ function Sheet({ html, title }: { html: string | null; title: string }) {
     <div
       ref={frameRef}
       className="overflow-auto rounded-sm border border-hairline bg-canvas-parchment"
-      style={{ height: Math.min(PAGE_HEIGHT_PX * scale, PAGE_HEIGHT_PX), maxHeight: "calc(100dvh - 9rem)" }}
+      style={{
+        height: Math.min(PAGE_HEIGHT_PX * scale, PAGE_HEIGHT_PX),
+        maxHeight: compact ? "min(680px, 72dvh)" : "calc(100dvh - 9rem)",
+      }}
     >
       {html === null ? (
         <p className="p-md text-caption text-ink-muted-48">
