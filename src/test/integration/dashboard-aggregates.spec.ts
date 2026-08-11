@@ -145,7 +145,19 @@ describe("dashboard and list aggregates", () => {
     // unpaid *and* overdue all read as "money owed" — which is deliberately
     // broader than `getDashboardSummary`'s `counts.unpaid`, which excludes
     // overdue. Both are correct; they answer different questions.
-    expect(counts).toEqual({ all: 5, draft: 1, paid: 1, unpaid: 2, overdue: 1 });
+    // Every chip, including the estimate-side ones. They are counted in the
+    // same pass for all types, so an invoice-scoped call still reports them —
+    // as zero here, since these fixtures are invoices.
+    expect(counts).toEqual({
+      all: 5,
+      draft: 1,
+      paid: 1,
+      unpaid: 2,
+      overdue: 1,
+      sent: 0,
+      accepted: 0,
+      declined: 0,
+    });
 
     const overdueOnly = await listDocuments({ types: ["invoice"], filter: "overdue" });
     expect(overdueOnly.total).toBe(1);
