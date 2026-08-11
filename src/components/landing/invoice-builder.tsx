@@ -54,7 +54,11 @@ type GuestClient = GuestDraft["client"];
 type BuilderLine = GuestLine & { key: string };
 
 /** Currencies come from the client's country, but something has to be in the box. */
-const DEFAULT_CURRENCY = "GBP";
+// USD, matching the pricing page and the onboarding default. A signed-up
+// business gets a currency suggested from its country (see
+// `defaultsForCountry`); an anonymous visitor has no country to read, so the
+// neutral default is the one the rest of the public surface quotes.
+const DEFAULT_CURRENCY = "USD";
 
 /** Matches the authenticated editor's own default terms. */
 const DEFAULT_TERMS_DAYS = 14;
